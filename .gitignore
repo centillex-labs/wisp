@@ -1,6 +1,7 @@
 target/
 examples/out/
 .workbench/
+.memsearch/
 .env
 .env.*
 !.env.example

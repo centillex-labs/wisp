@@ -117,23 +117,31 @@ embeddings.
 [Probe program](examples/bonsai_refusal_probe.wisp) observes and generates only;
 it never edits weights.
 
-## Embedded Python frontend (experimental)
+## Wispy: embedded Python frontend (experimental)
 
 Wisp embeds RustPython directly: one executable, one process, no separate Python
-installation or worker. Normal builds can run:
+installation or worker. Wispy exposes the complete Wisp builtin registry through
+`wisp` / `wispy`, backed by the same Rust numerical engine and observation harness:
 
 ```bash
-wisp examples/restricted_python.py
-wisp python-kernel
+wisp examples/wispy_edit.py --budget 1
+wisp test examples/wispy_tests.py --budget 1
+wisp python-kernel --budget 3
+wisp python script.py --policy host-policy.json --log observations.jsonl
 ```
 
-Python functions and tensor `+`, `@`, and `.T` call Wisp's Rust engine. This initial
-frontend has restricted capabilities and host quotas, but is **not a hard sandbox**:
-it has no per-interpreter heap limit and cannot preempt every native operation.
-Model-editing APIs remain on the existing frontend during migration.
+Supported capabilities include tensor operators/broadcasting/slicing/mutation,
+model and part editing, checkpoint I/O, native decoders, generation/scoring,
+Python metric/editor/grader callbacks, paired confirmation, function tests, and
+persistent sessions with transcripts and audit logs. Filesystem, HF access and
+native compilation require trusted host grants; observation budgets cannot be
+increased by scripts. Existing runtime placeholders remain unimplemented, and
+scalar Wisp-to-LLVM compilation is not a Python compiler.
 
-See [supported API, limits, and security model](docs/python-security.md)
-and the [Python example](examples/restricted_python.py).
+This frontend is **not a hard sandbox**: it has no per-interpreter heap limit and
+cannot preempt every native operation. See the [Wispy API/migration guide](docs/wispy.md),
+[host policy and security limits](docs/python-security.md), and
+[model-editing example](examples/wispy_edit.py).
 
 ## Kernel mode
 
@@ -169,7 +177,10 @@ assert(isequal(r.sha256, expected));
 
 [inkling_cybersecurity.wisp](examples/inkling_cybersecurity.wisp) merges a rank-1 LoRA into 49
 tensors of a 17.6 GB Inkling-2-Mini file and checks the output against the SHA-256 of the
-published 21 GB build. [Functions, float32 matching, and limits](docs/gguf.md).
+published 21 GB build. [qwen4_thai_fix.wisp](examples/qwen4_thai_fix.wisp) solves a rank-3
+closed-form Ridge detector and decodes all 248,320 BPE tokens in pure Wisp to repair Thai script
+and post-CoT leakage in Qwen4-35B-A3B ([equations and design](docs/qwen4-thai-fix.md)).
+[Functions, float32 matching, and limits](docs/gguf.md).
 
 ## Original Weight-Space Programming research
 
@@ -194,6 +205,22 @@ Wisp ports of the Experiment 5 networks:
 | Asterix | [Source](https://github.com/RikiyaT/lm_understand-logs/blob/main/exp5_write_from_scratch/runs/asterix/reply/answer.md) | [asterix.wisp](examples/asterix.wisp) |
 
 Original example material is CC BY 4.0; Wisp source is MIT licensed.
+
+## Inclusive ranges
+
+Both explicit-step forms are supported: `start..end by step` and
+`start..step..end`. For example:
+
+```wisp
+for t=T-1..-1..0
+    labels[t]=seq[j];
+    j=back[t,j];
+end
+```
+
+Two-part `start..end` ranges still default to step +1. Negative steps,
+array indexing, empty ranges, and zero-step errors are documented in
+[Ranges](docs/ranges.md).
 
 ## Discarding outputs
 
