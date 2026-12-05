@@ -422,13 +422,28 @@ impl Parser {
     fn range(&mut self) -> PResult<Expr> {
         let a = self.add()?;
         if self.eat(&Tok::DotDot) {
-            let b = self.add()?;
-            let step = if self.eat(&Tok::By) {
-                Some(Box::new(self.add()?))
+            let middle = self.add()?;
+            // Both spellings lower to Range(start, end, optional_step), so
+            // indexing, interpreted loops and native loops share semantics.
+            let (b, step, end) = if self.eat(&Tok::DotDot) {
+                let b = self.add()?;
+                let end = b.span;
+                (b, Some(Box::new(middle)), end)
+            } else if self.eat(&Tok::By) {
+                let step = self.add()?;
+                let end = step.span;
+                (middle, Some(Box::new(step)), end)
             } else {
-                None
+                let end = middle.span;
+                (middle, None, end)
             };
-            let end = step.as_ref().map(|s| s.span).unwrap_or(b.span);
+            if matches!(self.peek_tok(), Tok::DotDot | Tok::By) {
+                return Err(Diag::new(
+                    "E-PARSE",
+                    "use either start..step..end or start..end by step, not a mixed or chained range",
+                    self.peek().span,
+                ));
+            }
             let span = a.span.to(end);
             return Ok(Expr {
                 kind: ExprKind::Range(Box::new(a), Box::new(b), step),
@@ -980,6 +995,42 @@ mod tests {
         assert_eq!(targets[3].as_ref().unwrap().base, "indices");
         assert!(parse("[_.field, x] = outputs()").is_err());
         assert!(parse("[_[0], x] = outputs()").is_err());
+    }
+
+    #[test]
+    fn three_part_ranges_lower_to_existing_range_ast() {
+        let p = parse("x=1..2..7").unwrap();
+        let StmtKind::Assign(_, _, expr) = &p.body[0].kind else {
+            panic!("assignment");
+        };
+        let ExprKind::Range(start, end, Some(step)) = &expr.kind else {
+            panic!("range");
+        };
+        assert!(matches!(start.kind, ExprKind::Num(1.0)));
+        assert!(matches!(step.kind, ExprKind::Num(2.0)));
+        assert!(matches!(end.kind, ExprKind::Num(7.0)));
+        assert_eq!(expr.span.start, 2);
+        assert_eq!(expr.span.end, 9);
+        let p = parse("for t=T-1..-1..0, y=t; end").unwrap();
+        let StmtKind::For(_, expr, _) = &p.body[0].kind else {
+            panic!("for");
+        };
+        let ExprKind::Range(start, end, Some(step)) = &expr.kind else {
+            panic!("range");
+        };
+        assert!(matches!(start.kind, ExprKind::Binary(BinOp::Sub, _, _)));
+        assert!(matches!(end.kind, ExprKind::Num(0.0)));
+        assert!(matches!(step.kind, ExprKind::Unary(_, _)));
+        for src in [
+            "x=1..2..3..4",
+            "x=1..2..3 by 4",
+            "x=1..3 by 2..4",
+            "x=1.. ..3",
+            "x=1..2..",
+        ] {
+            assert_eq!(parse(src).unwrap_err().code, "E-PARSE", "{src}");
+        }
+        parse("x=[5..-2..1]; y=x[2..-1..0]").unwrap();
     }
 
     #[test]

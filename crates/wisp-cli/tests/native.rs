@@ -49,6 +49,36 @@ fn success(out: Output) -> String {
 }
 
 #[test]
+fn three_part_ranges_match_interpreter_and_native_codegen() {
+    let s = Script::new(
+        r#"
+function total = descending(T)
+    total=0;
+    for t=T-1..-1..0, total=total*10+t; end
+end
+assert(descending(4)==3210);
+x=0;
+for t=1..2..6, x+=t; end
+assert(x==9);
+y=0;
+for t=1..6 by 2, y+=t; end
+assert(x==y);
+x=0;
+for t=0..0.25..1, x+=t; end
+assert(x==2.5);
+for t=0..-1..3, x=999; end
+for t=3..1..0, x=999; end
+assert(x==2.5);
+x=0;
+for t=2..-1..2, x+=t; end
+assert(x==2);
+disp(descending(4));
+"#,
+    );
+    assert_eq!(success(s.run("jit")), success(s.run("interpret")));
+}
+
+#[test]
 fn whole_collatz_program_matches_interpreter() {
     let s = Script::new(include_str!("../../../examples/native.wisp"));
     let native = s.run("jit");
@@ -161,6 +191,7 @@ fn native_runtime_errors_have_codes_and_source_spans() {
             "E-UNDEFINED",
         ),
         ("for i = 0..2 by 0, disp(i); end; disp('AFTER');", "E-SHAPE"),
+        ("for i = 0..0..2, disp(i); end; disp('AFTER');", "E-SHAPE"),
         ("for i = 0..(1/0), disp(i); end; disp('AFTER');", "E-SHAPE"),
         ("for i = 0..(0/0), disp(i); end; disp('AFTER');", "E-SHAPE"),
     ] {

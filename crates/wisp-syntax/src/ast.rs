@@ -71,6 +71,8 @@ pub enum ExprKind {
     FuncRef(String),
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
+    /// Inclusive (start, end, optional step). Both `a..b by s` and
+    /// `a..s..b` lower to this same representation; omitted step is +1.
     Range(Box<Expr>, Box<Expr>, Option<Box<Expr>>),
     Postfix(Box<Expr>, Post),
 }
