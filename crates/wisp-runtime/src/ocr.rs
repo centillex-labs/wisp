@@ -137,7 +137,7 @@ fn flat(t: &C) -> candle_core::Result<Vec<f32>> {
 // Explicit NCHW grouped kernels support unequal spatial strides, unlike
 // Candle's scalar-stride Conv2d API. Accumulation and stored results are FP32.
 fn conv(x: &C, w: &C, bias: Option<&C>, a: &J) -> candle_core::Result<C> {
-    let rank = x.rank().checked_sub(2).unwrap_or(0);
+    let rank = x.rank().saturating_sub(2);
     check(
         (rank == 1 || rank == 2) && w.rank() == rank + 2,
         "Conv rank",

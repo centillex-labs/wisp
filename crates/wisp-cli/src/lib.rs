@@ -14,8 +14,9 @@ usage:
   wisp <program.wisp> --check
   wisp test <program.wisp> [--budget N]
   wisp kernel <setup.wisp> [--log FILE]
-  wisp python <script.py>
-  wisp python-kernel
+  wisp python <script.py> [--policy FILE] [--budget N] [--log FILE]
+  wisp test <suite.py> [--policy FILE] [--budget N]
+  wisp python-kernel [setup.py] [--policy FILE] [--budget N] [--log FILE]
 
 options:
   --check       validate syntax without executing the program
@@ -36,9 +37,23 @@ pub fn main_cli() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         #[cfg(feature = "python")]
-        Some("python" | "python-kernel") => python::run(&args),
+        Some("python" | "python-kernel" | "wispy" | "wispy-kernel") => python::run(&args),
+        #[cfg(feature = "python")]
+        Some("test" | "kernel" | "run" | "check")
+            if args.get(1).is_some_and(|p| p.ends_with(".py")) =>
+        {
+            let mode = match args[0].as_str() {
+                "test" => "python-test",
+                "kernel" => "python-kernel",
+                "check" => "python-check",
+                _ => "python",
+            };
+            let mut python_args = vec![mode.to_owned()];
+            python_args.extend_from_slice(&args[1..]);
+            python::run(&python_args)
+        }
         #[cfg(not(feature = "python"))]
-        Some("python" | "python-kernel") => Err(
+        Some("python" | "python-kernel" | "wispy" | "wispy-kernel") => Err(
             "Python frontend requires a build with --features python; see docs/python-security.md"
                 .into(),
         ),

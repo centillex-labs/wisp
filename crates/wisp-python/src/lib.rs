@@ -1,25 +1,25 @@
 //! Self-contained, in-process RustPython frontend. No external Python executable.
 //! Restricted capabilities are not hard process/memory isolation: see docs/python-security.md.
+mod bridge;
+mod config;
 mod policy;
-mod tensors;
+pub mod testing;
+pub use config::Config;
 
 use rustpython_vm::{
-    builtins::{PyBaseExceptionRef, PyFloat, PyInt, PyList, PyStr, PyTuple},
+    builtins::{PyBaseExceptionRef, PyStr},
     compiler::Mode,
     function::FuncArgs,
     scope::Scope,
-    Interpreter, PyObjectRef, PyResult, VirtualMachine,
+    Interpreter, PyResult, VirtualMachine,
 };
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tensors::{Argument, Output, Tensors, FUNCTIONS, MAX_ELEMENTS};
+use std::{cell::RefCell, rc::Rc};
 
 pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 const MAX_FEEDS: usize = 64;
-const MAX_CALLS: usize = 1000;
-const MAX_TRACE_EVENTS: usize = 100_000;
-const EXECUTION_LIMIT: Duration = Duration::from_secs(2);
 
 pub struct Execution {
     pub output: String,
@@ -27,7 +27,7 @@ pub struct Execution {
 
 #[derive(Default)]
 struct Host {
-    tensors: Tensors,
+    config: Config,
     calls: usize,
     output_bytes: usize,
     output: String,
@@ -46,7 +46,11 @@ struct Embedded {
 pub struct Session {
     embedded: Option<Embedded>,
     host: Arc<Mutex<Host>>,
+    bridge: Rc<RefCell<bridge::Bridge>>,
     feeds: usize,
+    last_observations: Vec<serde_json::Value>,
+    last_used: u64,
+    last_output: String,
 }
 
 /// Run a session synchronously on an in-process thread with enough native stack
@@ -55,11 +59,18 @@ pub struct Session {
 pub fn with_session<R: Send + 'static>(
     run: impl FnOnce(&mut Session) -> Result<R, String> + Send + 'static,
 ) -> Result<R, String> {
+    with_session_config(Config::default(), run)
+}
+
+pub fn with_session_config<R: Send + 'static>(
+    config: Config,
+    run: impl FnOnce(&mut Session) -> Result<R, String> + Send + 'static,
+) -> Result<R, String> {
     std::thread::Builder::new()
         .name("wisp-python".into())
         .stack_size(16 * 1024 * 1024)
         .spawn(move || {
-            let mut session = Session::new()?;
+            let mut session = Session::with_config(config)?;
             run(&mut session)
         })
         .map_err(|e| e.to_string())?
@@ -72,12 +83,21 @@ impl Session {
     /// sufficiently large native stack (16 MiB recommended for debug builds).
     /// `with_session` provides that stack automatically, in the same process.
     pub fn new() -> Result<Self, String> {
+        Self::with_config(Config::default())
+    }
+
+    pub fn with_config(config: Config) -> Result<Self, String> {
+        let config = config.validate()?;
         let mut settings = rustpython_vm::Settings::default();
         settings.isolated = true;
         settings.import_site = false;
         settings.install_signal_handlers = false;
         let interpreter = Interpreter::without_stdlib(settings);
-        let host = Arc::new(Mutex::new(Host::default()));
+        let bridge = bridge::Bridge::new(config.clone());
+        let host = Arc::new(Mutex::new(Host {
+            config,
+            ..Host::default()
+        }));
         let scope = interpreter.enter(|vm| -> Result<Scope, String> {
             vm.recursion_limit.set(100);
             let globals = vm.ctx.new_dict();
@@ -109,6 +129,8 @@ impl Session {
                 "__build_class__",
                 "property",
                 "object",
+                "globals",
+                "AttributeError",
             ] {
                 let value = vm
                     .builtins
@@ -125,28 +147,7 @@ impl Session {
                 .set_item("__name__", vm.ctx.new_str("wisp").into(), vm)
                 .map_err(|e| exception(vm, &e))?;
             let scope = Scope::with_builtins(None, globals, vm);
-            for &name in FUNCTIONS {
-                let state = host.clone();
-                let function = vm.new_function(
-                    name,
-                    move |args: FuncArgs, vm: &VirtualMachine| -> PyResult {
-                        // Convert primitives before taking the host lock. Never invoke user
-                        // conversion methods while a host mutex is held.
-                        let args = convert_args(name, args, vm)?;
-                        let mut state = state.lock().unwrap();
-                        charge(&mut state, vm)?;
-                        let result = state
-                            .tensors
-                            .call(name, &args)
-                            .map_err(|e| vm.new_value_error(e))?;
-                        Ok(to_python(result, vm))
-                    },
-                );
-                scope
-                    .globals
-                    .set_item(name, function.into(), vm)
-                    .map_err(|e| exception(vm, &e))?;
-            }
+            bridge::install(&bridge, &host, &scope, vm).map_err(|e| exception(vm, &e))?;
             let state = host.clone();
             let print = vm.new_function(
                 "print",
@@ -188,7 +189,14 @@ impl Session {
             // this same builtin dictionary, not the unrestricted VM builtins.
             vm.run_string(scope.clone(), include_str!("prelude.py"), "<wisp-prelude>")
                 .map_err(|e| exception(vm, &e))?;
-            for name in ["__build_class__", "property", "object"] {
+            bridge::finish(&bridge, &scope, vm).map_err(|e| exception(vm, &e))?;
+            for name in [
+                "__build_class__",
+                "property",
+                "object",
+                "globals",
+                "AttributeError",
+            ] {
                 builtins.del_item(name, vm).map_err(|e| exception(vm, &e))?;
             }
             let state = host.clone();
@@ -199,8 +207,10 @@ impl Session {
                         let mut state = state.lock().unwrap();
                         state.trace_events += 1;
                         if state.exhausted
-                            || state.trace_events > MAX_TRACE_EVENTS
-                            || state.started.is_some_and(|t| t.elapsed() > EXECUTION_LIMIT)
+                            || state.trace_events > state.config.max_trace_events
+                            || state.started.is_some_and(|t| {
+                                t.elapsed() > Duration::from_secs(state.config.execution_seconds)
+                            })
                         {
                             state.exhausted = true;
                             return Err(vm.new_runtime_error("Python execution limit exceeded"));
@@ -218,7 +228,11 @@ impl Session {
         Ok(Self {
             embedded: Some(Embedded { scope, interpreter }),
             host,
+            bridge,
             feeds: 0,
+            last_observations: vec![],
+            last_used: 0,
+            last_output: String::new(),
         })
     }
 
@@ -226,6 +240,7 @@ impl Session {
         if self.embedded.is_none() {
             return Err("Python session is closed".into());
         }
+        self.last_output.clear();
         let validation = if source.len() > MAX_SOURCE_BYTES || self.feeds >= MAX_FEEDS {
             Err("Python source/session feed limit exceeded".into())
         } else {
@@ -252,6 +267,11 @@ impl Session {
             vm.use_tracing.set(false);
             result.map(|_| ()).map_err(|e| exception(vm, &e))
         });
+        if let Some(interp) = &self.bridge.borrow().interp {
+            self.last_observations = interp.harness.log.clone();
+            self.last_used = interp.harness.used;
+        }
+        self.last_output = self.host.lock().unwrap().output.clone();
         let result = if self.host.lock().unwrap().exhausted {
             Err("Python session resource limit exceeded".into())
         } else {
@@ -268,9 +288,80 @@ impl Session {
         }
     }
 
+    /// Install a trusted host value, including a preloaded model, before or between feeds.
+    pub fn set_value(
+        &mut self,
+        name: &str,
+        value: wisp_runtime::value::Value,
+    ) -> Result<(), String> {
+        if name.starts_with('_')
+            || name.is_empty()
+            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            || name.as_bytes()[0].is_ascii_digit()
+        {
+            return Err("host variable name must be a public Python identifier".into());
+        }
+        let embedded = self.embedded.as_ref().ok_or("Python session is closed")?;
+        embedded.interpreter.enter(|vm| {
+            let value =
+                bridge::to_python(&self.bridge, value, vm).map_err(|e| exception(vm, &e))?;
+            embedded
+                .scope
+                .globals
+                .set_item(name, value, vm)
+                .map_err(|e| exception(vm, &e))
+        })
+    }
+
+    pub fn register_dataset(
+        &mut self,
+        name: &str,
+        value: wisp_runtime::value::Value,
+        heldout: bool,
+    ) -> Result<(), String> {
+        let mut bridge = self.bridge.borrow_mut();
+        if bridge.interp.is_none() {
+            return Err("Python session is closed".into());
+        }
+        bridge.retain_value(&value)?;
+        bridge
+            .interp
+            .as_mut()
+            .unwrap()
+            .harness
+            .register_dataset(name, value, heldout)
+    }
+    pub fn register_activations(
+        &mut self,
+        name: &str,
+        value: wisp_runtime::value::Value,
+    ) -> Result<(), String> {
+        let mut bridge = self.bridge.borrow_mut();
+        if bridge.interp.is_none() {
+            return Err("Python session is closed".into());
+        }
+        bridge.retain_value(&value)?;
+        bridge
+            .interp
+            .as_mut()
+            .unwrap()
+            .harness
+            .register_activations(name, value)
+    }
+    pub fn observation_log(&self) -> &[serde_json::Value] {
+        &self.last_observations
+    }
+    pub fn observations_used(&self) -> u64 {
+        self.last_used
+    }
+    pub fn output(&self) -> &str {
+        &self.last_output
+    }
+
     pub fn close(&mut self) {
+        self.bridge.borrow_mut().clear();
         self.embedded.take();
-        // Release retained tensors/output as well as the interpreter.
+        // Release retained output as well as the interpreter.
         *self.host.lock().unwrap() = Host::default();
     }
 }
@@ -282,7 +373,7 @@ impl Drop for Session {
 }
 
 fn charge(host: &mut Host, vm: &VirtualMachine) -> PyResult<()> {
-    if host.exhausted || host.calls >= MAX_CALLS {
+    if host.exhausted || host.calls >= host.config.max_host_calls {
         host.exhausted = true;
         return Err(vm.new_runtime_error("session host-call limit exceeded"));
     }
@@ -309,74 +400,6 @@ fn string_keyword(
             .downcast_ref::<PyStr>()
             .map(|s| s.to_string_lossy().into_owned())
             .ok_or_else(|| vm.new_type_error("print separator/end must be strings")),
-    }
-}
-fn convert_args(name: &str, args: FuncArgs, vm: &VirtualMachine) -> PyResult<Vec<Argument>> {
-    if !args.kwargs.is_empty() {
-        return Err(vm.new_type_error("tensor functions accept positional arguments only"));
-    }
-    if args.args.len() > 3 {
-        return Err(vm.new_type_error("too many tensor arguments"));
-    }
-    args.args
-        .iter()
-        .enumerate()
-        .map(|(i, value)| {
-            if name == "wisp_tensor" && i == 0 {
-                let data = if let Some(list) = value.downcast_ref::<PyList>() {
-                    numbers(&list.borrow_vec(), vm)?
-                } else if let Some(tuple) = value.downcast_ref::<PyTuple>() {
-                    numbers(tuple.as_slice(), vm)?
-                } else {
-                    return Err(vm.new_type_error("tensor data must be a list or tuple"));
-                };
-                Ok(Argument::Data(data))
-            } else {
-                let integer = value
-                    .downcast_ref::<PyInt>()
-                    .ok_or_else(|| vm.new_type_error("expected a non-negative integer"))?;
-                Ok(Argument::Integer(integer.try_to_primitive::<usize>(vm)?))
-            }
-        })
-        .collect()
-}
-fn numbers(values: &[PyObjectRef], vm: &VirtualMachine) -> PyResult<Vec<f64>> {
-    if values.len() > MAX_ELEMENTS {
-        return Err(vm.new_value_error("tensor size limit exceeded"));
-    }
-    values
-        .iter()
-        .map(|value| {
-            if let Some(f) = value.downcast_ref::<PyFloat>() {
-                Ok(f.to_f64())
-            } else if let Some(i) = value.downcast_ref::<PyInt>() {
-                Ok(i.try_to_primitive::<i64>(vm)? as f64)
-            } else {
-                Err(vm.new_type_error("tensor data must contain plain numbers"))
-            }
-        })
-        .collect()
-}
-fn to_python(result: Output, vm: &VirtualMachine) -> PyObjectRef {
-    match result {
-        Output::Handle(id) => vm.ctx.new_int(id).into(),
-        Output::Shape(shape) => vm
-            .ctx
-            .new_tuple(
-                shape
-                    .into_iter()
-                    .map(|n| vm.ctx.new_int(n).into())
-                    .collect(),
-            )
-            .into(),
-        Output::Data(data) => vm
-            .ctx
-            .new_list(
-                data.into_iter()
-                    .map(|n| vm.ctx.new_float(n).into())
-                    .collect(),
-            )
-            .into(),
     }
 }
 struct Diagnostic(String);

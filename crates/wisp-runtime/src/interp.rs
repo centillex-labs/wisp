@@ -1349,6 +1349,7 @@ impl Interp {
         span: Span,
     ) -> R<Vec<Value>> {
         match f {
+            FuncVal::Host(callback) => callback(self, args, nargout, span),
             FuncVal::Named(n) => self.call_named(n, args, nargout, span),
             FuncVal::TestMethod { context, method } => {
                 crate::testing::call_method(self, context, *method, &args, span)
@@ -1582,7 +1583,10 @@ impl NetData {
                 c.ff,
                 c.vocab.len()
             ),
-            crate::net::Arch::OpenThai2(g) => format!("OpenThai2 native CPU FP32 recognizer ({} nodes)", g.nodes.len()),
+            crate::net::Arch::OpenThai2(g) => format!(
+                "OpenThai2 native CPU FP32 recognizer ({} nodes)",
+                g.nodes.len()
+            ),
             crate::net::Arch::Unknown => "unknown architecture".into(),
         };
         format!(

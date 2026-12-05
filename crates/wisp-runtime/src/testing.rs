@@ -115,9 +115,22 @@ pub fn run(
     interpreter.echo = false;
     interpreter.harness.passes = budget;
     interpreter.load_functions(program);
+    let (context, state) = new_context(file, &test.name);
+    let result = interpreter.call_named(&test.name, vec![context], 0, test.span);
+    finish(
+        &test.name,
+        interpreter.out,
+        interpreter.harness.used,
+        &state,
+        result.err(),
+    )
+}
+
+/// Shared test context for Wisp and embedded frontends.
+pub fn new_context(file: &str, name: &str) -> (Value, Rc<RefCell<TestContext>>) {
     let state = Rc::new(RefCell::new(TestContext::default()));
     let mut fields = [
-        ("name".into(), Value::str(&test.name)),
+        ("name".into(), Value::str(name)),
         ("file".into(), Value::str(file)),
     ]
     .into_iter()
@@ -136,18 +149,27 @@ pub fn run(
             })),
         );
     }
-    let result = interpreter.call_named(&test.name, vec![Value::strukt(fields)], 0, test.span);
-    let mut state = state.borrow_mut();
-    if let Err(error) = result {
+    (Value::strukt(fields), state)
+}
+
+pub fn finish(
+    name: &str,
+    output: String,
+    observations: u64,
+    context: &RefCell<TestContext>,
+    error: Option<Diag>,
+) -> TestResult {
+    let mut state = context.borrow_mut();
+    if let Some(error) = error {
         if error.code != "E-TEST-SKIP" || state.skipped.is_none() {
             state.failures.push(error);
         }
     }
     TestResult {
-        name: test.name.clone(),
-        output: interpreter.out,
+        name: name.to_owned(),
+        output,
         failures: std::mem::take(&mut state.failures),
         skipped: state.skipped.take(),
-        observations: interpreter.harness.used,
+        observations,
     }
 }

@@ -3855,13 +3855,18 @@ dependencies = [
 name = "wisp-python"
 version = "0.1.0"
 dependencies = [
+ "indexmap",
  "rustpython-ruff_python_ast",
  "rustpython-ruff_python_parser",
  "rustpython-ruff_python_trivia",
  "rustpython-ruff_source_file",
  "rustpython-ruff_text_size",
  "rustpython-vm",
+ "serde",
+ "serde_json",
+ "tempfile",
  "wisp-runtime",
+ "wisp-syntax",
 ]
 
 [[package]]

@@ -7,8 +7,18 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use wisp_syntax::ast::Expr;
 
+/// Callback supplied by an embedding frontend. It receives the same interpreter
+/// and observation harness as native Wisp functions; no budget is duplicated.
+pub type HostCallback = dyn Fn(
+    &mut crate::Interp,
+    Vec<Value>,
+    usize,
+    wisp_syntax::Span,
+) -> crate::interp::R<Vec<Value>>;
+
 #[derive(Clone)]
 pub enum FuncVal {
+    Host(Rc<HostCallback>),
     Named(String),
     TestMethod {
         context: Rc<std::cell::RefCell<crate::testing::TestContext>>,

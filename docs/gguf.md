@@ -86,6 +86,8 @@ x = bf16(single(w + single(alpha * d)));
   alignment padding is copied with it.
 - Arrays cost 8 bytes per weight and expressions make temporary copies. A 340-million-weight
   tensor needs several times its 2.7 GB while it is being edited.
+- In Wispy, the read functions need the file under a `read_roots` entry, and `gguf_rewrite`
+  needs `out` under a `write_roots` entry. Large tensors also need raised resource limits.
 
 ## Example: Inkling-2-Mini-Cybersecurity
 

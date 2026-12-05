@@ -102,3 +102,98 @@ fn scripts_cannot_read_or_modify_host_files() {
         );
     }
 }
+
+#[test]
+fn python_test_and_check_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("suite.py");
+    std::fs::write(&path,"error('top level must not run')\ndef test_ok(t):\n t.fprintf('hello\\n')\n assert budget() == 0\ndef test_skip(t):\n t.skip('optional')\n").unwrap();
+    for args in [
+        vec!["check", path.to_str().unwrap()],
+        vec!["test", path.to_str().unwrap()],
+    ] {
+        let result = wisp().args(args).output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let result = wisp()
+        .args(["test", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&result.stdout);
+    assert!(output.contains("PASS test_ok"));
+    assert!(output.contains("SKIP test_skip"));
+}
+
+#[test]
+fn trusted_policy_kernel_transcripts_replay_and_audit_logs() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = dir.path().join("setup.py");
+    let policy = dir.path().join("policy.json");
+    let transcript = dir.path().join("transcript.jsonl");
+    let log = dir.path().join("observations.jsonl");
+    std::fs::write(&setup, "m=mlp([1,1]); m.W1[:]=2; m.b1[:]=0").unwrap();
+    std::fs::write(&policy, r#"{"observation_budget":1}"#).unwrap();
+    let mut child = wisp()
+        .args([
+            "kernel",
+            setup.to_str().unwrap(),
+            "--policy",
+            policy.to_str().unwrap(),
+            "--budget",
+            "9",
+            "--transcript",
+            transcript.to_str().unwrap(),
+            "--log",
+            log.to_str().unwrap(),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "{}",
+        serde_json::to_string("assert budget() == 1; print(run(m,tensor([[3]])).values())")
+            .unwrap()
+    )
+    .unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(String::from_utf8_lossy(&result.stdout).contains("[6.0]"));
+    assert!(std::fs::read_to_string(&log).unwrap().contains("run"));
+    let mut child = wisp()
+        .args([
+            "wispy-kernel",
+            "--policy",
+            policy.to_str().unwrap(),
+            "--resume",
+            transcript.to_str().unwrap(),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for source in [
+        "print(m.W1.values()); assert budget() == 0",
+        "run(m,tensor([[3]]))",
+    ] {
+        writeln!(stdin, "{}", serde_json::to_string(source).unwrap()).unwrap();
+    }
+    drop(stdin);
+    let result = child.wait_with_output().unwrap();
+    assert!(!result.status.success());
+    let output = String::from_utf8_lossy(&result.stdout);
+    assert!(output.contains("[2.0]"));
+    assert!(output.contains("E-BUDGET"));
+}

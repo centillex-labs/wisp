@@ -74,9 +74,10 @@ impl<'a> Visitor<'a> for Policy {
         match expr {
             Expr::Name(n) => self.name(n.id.as_str()),
             Expr::Attribute(a) => {
-                if !matches!(a.ctx, ast::ExprContext::Load)
-                    || !matches!(a.attr.as_str(), "shape" | "values" | "transpose" | "matmul" | "add" | "T") {
-                    self.deny("only public Wisp tensor attributes are available");
+                let name = a.attr.as_str();
+                if name.starts_with('_') || name.starts_with("f_") || name.starts_with("tb_")
+                    || matches!(name, "mro" | "format" | "format_map" | "gi_frame" | "gi_code" | "cr_frame" | "cr_code" | "ag_frame" | "ag_code") {
+                    self.deny("private and reflective attributes are not available");
                 }
             }
             Expr::BoolOp(_) | Expr::BinOp(_) | Expr::UnaryOp(_) | Expr::Lambda(_)
@@ -121,7 +122,8 @@ mod tests {
             "import os",
             "x.__class__",
             "__builtins__",
-            "x.T = 1",
+            "x._wispy_id = 1",
+            "x.f_globals",
             "try:\n pass\nexcept:\n pass",
             "with x:\n pass",
             "class X:\n pass",
