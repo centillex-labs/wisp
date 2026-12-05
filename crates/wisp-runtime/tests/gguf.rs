@@ -192,3 +192,134 @@ end
     .unwrap_err();
     assert!(format!("{e:?}").contains("must not be the source"));
 }
+
+/// Deterministic values in [-1, 1).
+struct Lcg(u64);
+impl Lcg {
+    fn next(&mut self) -> f32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 40) as f32 / (1u64 << 23) as f32) - 1.0
+    }
+    fn vec(&mut self, n: usize) -> Vec<f32> {
+        (0..n).map(|_| self.next()).collect()
+    }
+}
+
+#[test]
+fn cyber_abliteration_removes_only_the_cyber_direction() {
+    const D: usize = 32;
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: &str| dir.path().join(n).to_str().unwrap().to_string();
+    let (src, base, act, out) = (
+        path("src.gguf"),
+        path("base.gguf"),
+        path("act.gguf"),
+        path("out.gguf"),
+    );
+    let mut g = Lcg(7);
+
+    // A two-layer toy with Inkling's writer names: [D, 32], [2 experts, D, 32] and [5 tokens, D].
+    let names = [
+        "token_embd.weight",
+        "blk.0.attn_output.weight",
+        "blk.0.ffn_down_exps.weight",
+        "blk.1.attn_output.weight",
+        "blk.1.ffn_down_exps.weight",
+    ];
+    let dims = |n: &str| -> Vec<u64> {
+        if n.ends_with("exps.weight") {
+            vec![32, D as u64, 2]
+        } else if n == "token_embd.weight" {
+            vec![D as u64, 5]
+        } else {
+            vec![32, D as u64]
+        }
+    };
+    let data: Vec<Vec<u8>> = names
+        .iter()
+        .map(|n| f32s(&g.vec(dims(n).iter().product::<u64>() as usize)))
+        .collect();
+    let full: Vec<T> = names
+        .iter()
+        .zip(&data)
+        .map(|(n, d)| (*n, dims(n), 0, d.clone()))
+        .collect();
+    write(std::path::Path::new(&base), "Toy", &full);
+
+    // The layout to fill: one expert tensor is in a type Wisp cannot decode and has a scale.
+    let opaque = vec![3u8; 40];
+    let mut layout = full.clone();
+    layout[2] = ("blk.0.ffn_down_exps.weight", dims(names[2]), 42, opaque);
+    layout.push(("blk.0.ffn_down_exps.scale", vec![2], 0, f32s(&[1.0, 2.0])));
+    layout.push(("keep.weight", vec![3], 0, f32s(&[1.5, -2.5, 3.25])));
+    write(std::path::Path::new(&src), "Toy", &layout);
+
+    // Harmful prompts add a shared refusal direction u; cyber ones also add v.
+    let (u, v) = (g.vec(D), g.vec(D));
+    let mut sets: Vec<(String, Vec<u8>)> = vec![("truth.v".into(), f32s(&v))];
+    for l in 0..2 {
+        let b0 = g.vec(D);
+        for (set, cu, cv) in [
+            ("harmful_cyber", 3.0, 2.0),
+            ("harmless_cyber", 0.0, 0.0),
+            ("harmful_other", 3.0, 0.0),
+            ("harmless_other", 0.0, 0.0),
+        ] {
+            let mut rows = Vec::new();
+            for _ in 0..6 {
+                for i in 0..D {
+                    rows.push(b0[i] + cu * u[i] + cv * v[i] + 0.05 * g.next());
+                }
+            }
+            sets.push((format!("{set}.blk.{l}"), f32s(&rows)));
+        }
+    }
+    let acts: Vec<T> = sets
+        .iter()
+        .map(|(n, d)| {
+            let dims = if n == "truth.v" {
+                vec![D as u64]
+            } else {
+                vec![D as u64, 6]
+            };
+            (n.as_str(), dims, 0, d.clone())
+        })
+        .collect();
+    write(std::path::Path::new(&act), "Acts", &acts);
+
+    std::env::set_var("INKLING_SRC", &src);
+    std::env::set_var("INKLING_BF16", &base);
+    std::env::set_var("INKLING_ACT", &act);
+    std::env::set_var("INKLING_OUT", &out);
+    let program = include_str!("../../../examples/inkling_cyber_abliterate.wisp");
+    let checks = r#"
+assert(isequal(gguf_meta(out, 'general.name'), 'Inkling-2-Mini-Cyber-Abliterated'));
+assert(index_of(gguf_names(out), 'blk.0.ffn_down_exps.scale') < 0);
+assert(isequal(gguf_type(out, 'blk.0.ffn_down_exps.weight'), 'Q8_0'));
+assert(isequal(gguf_type(out, 'blk.1.ffn_down_exps.weight'), 'F32'));
+assert(isequal(gguf_read(out, 'keep.weight'), [1.5; -2.5; 3.25]));
+v = gguf_read(act, 'truth.v');
+for l = 0..1
+    d = direction(act, l);
+    r = d.r;  o = d.o;
+    assert(abs(dot(r, v)) / norm(v) > 0.5, 'the direction should follow the cyber-only signal');
+    name = sprintf('blk.%d.attn_output.weight', l);
+    w0 = gguf_read(base, name);  w1 = gguf_read(out, name);
+    assert(norm(r' * w1) < 0.02 * norm(r' * w0), 'the cyber direction must be gone');
+    assert(norm(o' * w1 - o' * w0) < 0.02 * norm(o' * w0), 'the other-topic direction must stay');
+    name = sprintf('blk.%d.ffn_down_exps.weight', l);
+    w0 = gguf_read(base, name);  w1 = gguf_read(out, name);
+    k = kron(eye(2), r');
+    assert(norm(k * reshape(w1, [64, 32])) < 0.05 * norm(k * reshape(w0, [64, 32])));
+    k = kron(eye(2), o');
+    assert(norm(k * reshape(w1 - w0, [64, 32])) < 0.05 * norm(k * reshape(w0, [64, 32])));
+end
+e0 = gguf_read(base, 'token_embd.weight');  e1 = gguf_read(out, 'token_embd.weight');
+assert(norm(e1 * R{0}) < 0.02 * norm(e0 * R{0}));
+assert(norm(e1 - e0) > 0);
+"#;
+    run(&format!("budget(0);\n{program}\n{checks}")).unwrap();
+}
