@@ -504,6 +504,7 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
             if all_cont || is_th_lead || rb[0] == 226 || rb[0] == 240
                 n_zero += 1;
             elseif is_han_lead
+                B[i, 0] = -1.2;
                 B[i, 1] = -6.8;
                 B[i, 2] = -2.5;
                 n_han += 1;
@@ -515,11 +516,13 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
         end
 
         if has_han
+            B[i, 0] = -1.2;
             B[i, 1] = -6.8;
             B[i, 2] = -2.5;
             n_han += 1;
         elseif has_hard_for
             B[i, 0] = -7.5;
+            B[i, 1] = -6.0;
             B[i, 2] = -2.5;
             n_for += 1;
         elseif has_bi_for
