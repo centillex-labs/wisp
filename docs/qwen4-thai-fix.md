@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B Thai script and post-CoT leakage repair
 
-[qwen4_thai_fix.wisp](../examples/qwen4_thai_fix.wisp) (`v3.2`) repairs cross-script, mid-syllable
+[qwen4_thai_fix.wisp](../examples/qwen4_thai_fix.wisp) (`v3.3`) repairs cross-script, mid-syllable
 BPE, and post-thinking leakage in `Qwen4-35B-A3B` (`qwen4exp`) when generating Thai, using
 closed-form weighted Ridge regression on `result_norm` activations plus a pure-Wisp GPT-2
 Byte-Level BPE / RFC-3629 UTF-8 token mask merged into `output.weight` (`lm_head.weight`).
@@ -60,14 +60,15 @@ a0'        = (Hw_strict' * Hw_strict + lambda * I) \ rhs_th            // exclud
   the answer transition (`-2.0..-2.5`) and suppress untagged CoT leak starters (`-4.5` on `<think>`,
   `Thinking`, `Let`, `Okay`, `首先`, `วิเคราะห์โจทย์`) once `</think>` has closed.
 
-## Benchmark verification (`v3.2`, `presence_penalty = 1.5`)
+## Benchmark verification (`v3.3`, `presence_penalty = 1.5`)
 
-- **OpenThaiEval (`356` items across 15 Thai exam subsets with Thai step-by-step explanations):**
-  `76.12%` accuracy (`271/356`), `0 / 356` (`0.00%`) Hanzi leaks, `0 / 356` (`0.00%`) foreign-script
-  leaks (`99.72%` overall leak-free).
 - **MT-Bench-Thai (`182` multi-turn open-ended responses across 9 categories):**
-  `0 / 182` (`0.00%`) unintended Hanzi leaks while preserving intentional Chinese kinship terms and
+  `0 / 182` (`0.00%`) total leakage (`0` unintended Hanzi, `0` foreign-script, `0` BPE-glued, `0`
+  English-switch leaks; `182 / 182` clean) while preserving intentional Chinese kinship terms and
   Pinyin on `qid=4`.
+- **OpenThaiEval (`356` items across 15 Thai exam subsets with Thai step-by-step explanations):**
+  `76.40%` accuracy (`272/356`), `0 / 356` (`0.00%`) Hanzi leaks, `0 / 356` (`0.00%`) foreign-script
+  leaks (`99.72%` overall leak-free).
 
 ## Rewriting
 

@@ -1,4 +1,4 @@
-/* Thai Script, BPE-Glitch & Post-CoT Leakage Repair for Qwen4-35B-A3B (Self-Contained Wisp v3.2).
+/* Thai Script, BPE-Glitch & Post-CoT Leakage Repair for Qwen4-35B-A3B (Self-Contained Wisp v3.3).
 
    Eliminates Chinese (Hanzi), Vietnamese, Malay/Indonesian, Cyrillic/Hangul/Kana/Khmer/Indic,
    camelCase/punctuation-glued/mid-syllable BPE artifacts ('edBy', 'airother', 'ahrain', 'atte',
@@ -116,6 +116,18 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
                           'tempat', 'salah', 'dalam', 'untuk', 'dengan', 'adalah', 'tidak', 'bukan', ...
                           'lebih', 'dapat', 'akan', 'juga', 'dari', 'pada', 'atau', 'oleh', 'serta', ...
                           'bahwa', 'karena', 'sebagai', 'kepada', 'antara', 'seperti', 'masih', 'sudah', 'belum', 'harus'});
+
+    // English prose starter / function words blocked strongly in both lowercase and Titlecase
+    en_starters = make_set({'the', 'under', 'when', 'where', 'what', 'which', 'while', 'with', 'within', ...
+                            'without', 'for', 'from', 'into', 'over', 'after', 'before', 'between', ...
+                            'through', 'during', 'beneath', 'behind', 'beyond', 'once', 'even', 'though', ...
+                            'although', 'however', 'moreover', 'walking', 'arriving', 'joining', 'stepping', ...
+                            'looking', 'standing', 'offering', 'such', 'this', 'that', 'these', 'those', ...
+                            'there', 'here', 'each', 'every', 'another', 'other', 'both', 'most', 'many', ...
+                            'some', 'as', 'to', 'of', 'in', 'on', 'at', 'by', 'or', 'and', 'but', 'yet', 'if'});
+
+    // Bare single lowercase letters that never act as logic/math variables right after Thai text
+    bare_1char_block = make_set({'b', 'd', 'g', 'h', 'j', 'l', 'u', 'v', 'w', 'z'});
 
     // Lowercase dev/unit terms allowed when whitespace-separated in Thai technical & math writing
     // (LaTeX commands like \frac, \sum, \tan, \sqrt already start with '\' rb[0]==92 and pass above)
@@ -259,14 +271,43 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
 
             // English contractions ('s, 're, 've, 'll, 'd, 't, n't)
             if rb[w0] == 39 && n_lower >= 1
-                B[i, 0] = -4.2;
-                B[i, 1] = -1.5;
+                B[i, 0] = -4.5;
+                B[i, 1] = -1.8;
                 n_glu += 1;
                 continue;
             end
 
-            if n_alpha < 2
-                n_zero += 1;
+            // Single-letter ASCII tokens (closes '*d' -> *dák*, bare 'j' -> juxtaposition, and ' A'/' a' prose starters)
+            if n_alpha == 1
+                if n_punct >= 1
+                    // Allow math/choice parens & sub/superscripts like '(p', 'p)', '(A)', '^n', '_i'
+                    is_math_p1 = (rb[w0] == 40 || rb[w1] == 41 || rb[w0] == 94 || rb[w0] == 95) && rb[w0] != 42;
+                    if is_math_p1
+                        n_zero += 1;
+                    else
+                        B[i, 0] = -5.5;
+                        B[i, 1] = -2.0;
+                        n_glu += 1;
+                    end
+                elseif n_digit == 0
+                    ch1 = gpt2[rb[w0]];
+                    if lead_ws && ch1 == 'a'
+                        B[i, 0] = -1.8;
+                        B[i, 1] = -3.2;
+                        n_enl += 1;
+                    elseif lead_ws && ch1 == 'A'
+                        B[i, 1] = -1.0;
+                        n_ent += 1;
+                    elseif !lead_ws && n_lower == 1 && isfield(bare_1char_block, ch1)
+                        B[i, 0] = -2.6;
+                        B[i, 1] = -3.6;
+                        n_enl += 1;
+                    else
+                        n_zero += 1;
+                    end
+                else
+                    n_zero += 1;
+                end
                 continue;
             end
 
@@ -330,10 +371,19 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
                 is_url_scheme = (s_low == 'http' || s_low == 'https');
                 if (lead_ws || is_url_scheme) && !isempty(s_low) && isfield(tech_allow, s_low)
                     n_zero += 1;
+                elseif !isempty(s_low) && isfield(en_starters, s_low)
+                    if lead_ws
+                        B[i, 0] = -2.2;
+                        B[i, 1] = -3.8;
+                    else
+                        B[i, 0] = -3.5;
+                        B[i, 1] = -4.5;
+                    end
+                    n_enl += 1;
                 elseif lead_ws
                     // Space-prefixed lowercase English prose (' causing', ' tap', ' oil')
-                    B[i, 0] = -1.2;
-                    B[i, 1] = -2.6;
+                    B[i, 0] = -1.4;
+                    B[i, 1] = -2.8;
                     n_enl += 1;
                 else
                     // Bare no-space lowercase subword ('airother', 'ahrain', 'atte', 'macaque', 'iran', 'tan', 'sum')
@@ -344,12 +394,17 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
                 continue;
             end
 
-            // 3f. Simple Titlecase word (2+ letters: 'By', 'In', 'To', 'Than', 'Some')
+            // 3f. Simple Titlecase word (2+ letters: 'Under', 'Walking', 'When', 'For', 'Phuket', 'Than')
             if is_simple_title
-                if lead_ws
-                    B[i, 1] = -1.6;
+                if !isempty(s_low) && isfield(en_starters, s_low)
+                    B[i, 0] = -2.4;
+                    B[i, 1] = -4.0;
+                elseif lead_ws
+                    B[i, 0] = -1.0;
+                    B[i, 1] = -2.4;
                 else
                     B[i, 0] = -3.8;
+                    B[i, 1] = -1.5;
                 end
                 n_ent += 1;
                 continue;
@@ -476,7 +531,7 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
             valid_lead = (first_thai_cp >= 3585 && first_thai_cp <= 3630) ...
                       || (first_thai_cp >= 3648 && first_thai_cp <= 3652);
             nm = w_norms[i];
-            if only_thai_or_ws && valid_lead && thai_len >= 3 && thai_len <= 10 && nm >= 0.42 && nm < 0.64
+            if only_thai_or_ws && valid_lead && thai_len >= 2 && thai_len <= 10 && nm >= 0.42 && nm < 0.64
                 B[i, 1] = min(0.30, 0.27 * (0.65 - nm) / 0.20);
                 n_thb += 1;
             else
