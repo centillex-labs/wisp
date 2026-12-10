@@ -21,7 +21,7 @@ jobs:
             target: x86_64-unknown-linux-musl
             bin_ext: ""
           - name: macOS aarch64
-            os: macos-14
+            os: macos-latest
             target: aarch64-apple-darwin
             bin_ext: ""
           - name: Windows x64 (static CRT)

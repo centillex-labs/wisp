@@ -21,5 +21,10 @@ ruff_python_trivia = { package = "rustpython-ruff_python_trivia", version = "=0.
 ruff_source_file = { package = "rustpython-ruff_source_file", version = "=0.16.5" }
 ruff_text_size = { package = "rustpython-ruff_text_size", version = "=0.16.5" }
 
+# Workaround for rustpython-host_env 0.6.0 on Windows: wmi.rs calls crate::ctypes::*
+# even when default-features = false.
+[target.'cfg(windows)'.dependencies]
+rustpython-host_env = { version = "=0.6.0", default-features = false, features = ["ctypes"] }
+
 [dev-dependencies]
 tempfile = "3"
