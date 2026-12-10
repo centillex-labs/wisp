@@ -1,12 +1,12 @@
 # Getting Started with Wisp
 
-Wisp ships as two standalone static binaries — **`wisp`** (interpreter, test runner, and persistent kernel) and **`wispc`** (ahead-of-time packager) — with zero runtime dependencies (no Python, no OpenSSL, no libc version requirements on Linux, no MSVC runtime DLLs on Windows).
+Wisp ships as a standalone static binary — **`wisp`** (interpreter, test runner, and persistent kernel) — with zero runtime dependencies (no Python, no OpenSSL, no libc version requirements on Linux, no MSVC runtime DLLs on Windows).
 
 ## Installation
 
 ### Linux (x86_64) & macOS (Apple Silicon)
 
-Installs `wisp` and `wispc` into `~/.local/bin` (no `sudo` required) and verifies SHA-256 checksums against the GitHub Release:
+Installs `wisp` into `~/.local/bin` (no `sudo` required) and verifies SHA-256 checksums against the GitHub Release:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/centillex-labs/wisp/main/install.sh | sh
@@ -27,7 +27,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ### Windows (x64 PowerShell)
 
-Installs `wisp.exe` and `wispc.exe` into `%LOCALAPPDATA%\Programs\wisp\bin`, verifies SHA-256, and adds the directory to your User `PATH`:
+Installs `wisp.exe` into `%LOCALAPPDATA%\Programs\wisp\bin`, verifies SHA-256, and adds the directory to your User `PATH`:
 
 ```powershell
 irm https://raw.githubusercontent.com/centillex-labs/wisp/main/install.ps1 | iex
@@ -52,7 +52,6 @@ cargo build --release
 | `wisp script.wisp --check` | Syntax-check a script without running it |
 | `wisp test suite.wisp [--budget N]` | Discover and run all `test_*(ctx)` functions in isolation |
 | `wisp kernel setup.wisp [--log FILE]` | Start a persistent JSON-over-stdio session sharing one environment and budget |
-| `wispc script.wisp -o app` | Package a Wisp program into a standalone executable |
 
 ## Your First Zero-Python Weight Study
 

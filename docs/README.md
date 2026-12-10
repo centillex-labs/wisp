@@ -3,7 +3,8 @@
 Welcome to the Wisp documentation — a language and static runtime for **Weight-Space Programming** (inspecting, diffing, calibrating, and testing neural network weights directly without Python).
 
 ## 1. Getting Started
-- [Getting Started](getting-started.md) — Install `wisp` / `wispc` on Linux, macOS, or Windows, CLI overview, and your first weight-inspection & test script.
+- [Getting Started](getting-started.md) — Install `wisp` on Linux, macOS, or Windows, CLI overview, and your first weight-inspection & test script.
+- [Wisp Syntax](syntax.md) — Complete language guide: types, 0-based indexing, matrix/string operators, ranges, control flow, functions, and lambdas.
 - [Inclusive Ranges](ranges.md) — `start..end`, `start..step..end`, and `start..end by step`.
 - [Unit Testing](testing.md) — Writing and running `test_*` functions with `wisp test`.
 

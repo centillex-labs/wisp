@@ -4,6 +4,7 @@
 
 # Getting Started
 - [Install & Quick Start](getting-started.md)
+- [Wisp Syntax](syntax.md)
 - [Inclusive Ranges](ranges.md)
 - [Unit Testing](testing.md)
 

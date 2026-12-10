@@ -7,13 +7,13 @@
 
 Wisp is a language and standalone static runtime for **[Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming/)** — built for humans and AI agents to inspect, diff, calibrate, edit, and test neural network weights directly with **zero Python dependencies**.
 
-> **Documentation:** **[centillex-labs.github.io/wisp](https://centillex-labs.github.io/wisp/)** · [Getting Started](docs/getting-started.md) · [Forensics & Solvers](docs/forensics.md) · [Strings & I/O](docs/strings-and-io.md) · [GGUF](docs/gguf.md)
+> **Documentation:** **[centillex-labs.github.io/wisp](https://centillex-labs.github.io/wisp/)** · [Getting Started](docs/getting-started.md) · [Syntax](docs/syntax.md) · [Forensics & Solvers](docs/forensics.md) · [Strings & I/O](docs/strings-and-io.md) · [GGUF](docs/gguf.md)
 
 ---
 
 ## Install
 
-Prebuilt static binaries (`wisp` and `wispc`) install into `~/.local/bin` on Linux/macOS (no `sudo` required) and `%LOCALAPPDATA%\Programs\wisp\bin` on Windows, with automatic SHA-256 verification.
+Prebuilt static binaries (`wisp`) install into `~/.local/bin` on Linux/macOS (no `sudo` required) and `%LOCALAPPDATA%\Programs\wisp\bin` on Windows, with automatic SHA-256 verification.
 
 **Linux (x86_64, static musl) & macOS (Apple Silicon):**
 
@@ -51,6 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/centillex-labs/wisp/main/install.sh
 | Topic | Guide |
 | --- | --- |
 | Install, CLI & first script | [Getting Started](docs/getting-started.md) |
+| Language grammar, types, indexing & operators | [Wisp Syntax](docs/syntax.md) |
 | Weight-space forensics & closed-form solvers | [Forensics & Solvers](docs/forensics.md) |
 | Strings, comparisons, JSON/JSONL, NPY & text I/O | [Strings & File I/O](docs/strings-and-io.md) |
 | GGUF K-quants, row slicing, `gguf_write` & `gguf_rewrite` | [GGUF Files](docs/gguf.md) |

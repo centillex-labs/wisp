@@ -149,7 +149,7 @@ Transcript/audit destinations are trusted CLI paths, not script capabilities.
 - `wcanon`, `walign`, `baseline`, `rollout`, and `grad_solve` are registered but
   still report the existing runtime's `E-UNIMPLEMENTED`; the Python bridge does
   not invent implementations for these legacy placeholders.
-- `wispc`, scalar `jit`, and scalar `emit-llvm` still compile the Wisp language,
+- Scalar `jit` and scalar `emit-llvm` still compile the Wisp language,
   not Python. Native MLP compilation is available through `wisp.compile(model)`
   when granted. Existing patch/apply and conversion CLI tools remain usable
   with files produced by Wispy.
