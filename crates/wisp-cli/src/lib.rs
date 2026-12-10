@@ -12,6 +12,7 @@ wisp: a language for Weight-Space Programming
 usage:
   wisp <program.wisp> [--budget N] [--log FILE]
   wisp <program.wisp> --check
+  wisp certificate.wisp [--model FILE] [--base FILE] [--budget N] [--json]
   wisp test <program.wisp> [--budget N]
   wisp kernel <setup.wisp> [--log FILE]
   wisp python <script.py> [--policy FILE] [--budget N] [--log FILE]
@@ -22,6 +23,9 @@ options:
   --check       validate syntax without executing the program
   --budget N    limit model-observation passes
   --log FILE    write observation records as JSONL
+  --model FILE  override certified model path in certificate mode
+  --base FILE   override base model path in certificate mode
+  --json        emit machine-readable JSON attestation in certificate mode
   --help, -h    show help
 ";
 
@@ -57,9 +61,27 @@ pub fn main_cli() -> ExitCode {
             "Python frontend requires a build with --features python; see docs/python-security.md"
                 .into(),
         ),
-        Some("test") => cmd_test(&args[1..]),
+        Some("test") => {
+            if args
+                .get(1)
+                .is_some_and(|p| wisp_runtime::certificate::is_certificate_path(p))
+            {
+                cmd_certificate(&args[1..])
+            } else {
+                cmd_test(&args[1..])
+            }
+        }
         Some("kernel") => cmd_kernel(&args[1..]),
-        Some("run") => cmd_run(&args[1..]),
+        Some("run") => {
+            if args
+                .get(1)
+                .is_some_and(|p| wisp_runtime::certificate::is_certificate_path(p))
+            {
+                cmd_certificate(&args[1..])
+            } else {
+                cmd_run(&args[1..])
+            }
+        }
         Some("jit") => cmd_jit(&args[1..]),
         Some("check") => cmd_check(&args[1..]),
         Some("emit-llvm") => cmd_emit(&args[1..]),
@@ -114,7 +136,69 @@ fn cmd_program(args: &[String]) -> Result<(), String> {
     if args.first().is_none_or(|arg| arg.starts_with('-')) {
         return Err(USAGE.into());
     }
+    if wisp_runtime::certificate::is_certificate_path(&args[0]) {
+        return cmd_certificate(args);
+    }
     cmd_run(args)
+}
+
+fn cmd_certificate(args: &[String]) -> Result<(), String> {
+    const HELP: &str = "usage: wisp certificate.wisp [--model FILE] [--base FILE] [--budget N] [--json]\n\nRuns certificate.wisp in strict read-only verification mode.\n";
+    let Some(path) = args.first() else {
+        return Err(HELP.into());
+    };
+    if path == "--help" || path == "-h" {
+        print!("{HELP}");
+        return Ok(());
+    }
+    let mut opts = wisp_runtime::certificate::CertOptions::default();
+    let mut json_out = false;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--model" => {
+                let v = args.get(i + 1).ok_or("--model requires a path")?;
+                opts.model_override = Some(v.clone());
+                i += 2;
+            }
+            "--base" => {
+                let v = args.get(i + 1).ok_or("--base requires a path")?;
+                opts.base_override = Some(v.clone());
+                i += 2;
+            }
+            "--budget" => {
+                let v = args.get(i + 1).ok_or("--budget requires a nonnegative integer")?;
+                opts.budget = Some(
+                    v.parse::<u64>()
+                        .map_err(|_| "--budget needs a nonnegative integer")?,
+                );
+                i += 2;
+            }
+            "--json" => {
+                json_out = true;
+                i += 1;
+            }
+            "--help" | "-h" => {
+                print!("{HELP}");
+                return Ok(());
+            }
+            other => return Err(format!("unknown option `{other}` in certificate mode\n{HELP}")),
+        }
+    }
+
+    let report = wisp_runtime::certificate::verify(path, &opts)?;
+    if json_out {
+        let j = serde_json::to_string_pretty(&report)
+            .map_err(|e| format!("failed to serialize certificate JSON: {e}"))?;
+        println!("{j}");
+    } else {
+        print!("{}", report.format_human());
+    }
+    if report.is_verified() {
+        Ok(())
+    } else {
+        Err(String::new())
+    }
 }
 
 fn cmd_test(args: &[String]) -> Result<(), String> {

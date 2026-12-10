@@ -816,6 +816,29 @@ pub fn call(
     span: Span,
 ) -> R<Vec<Value>> {
     let a = &args;
+    if it.read_only
+        && matches!(
+            name,
+            "wsave"
+                | "gguf_rewrite"
+                | "gguf_write"
+                | "safetensors_write"
+                | "json_write"
+                | "jsonl_write"
+                | "npy_write"
+                | "writetext"
+                | "writelines"
+                | "grad_solve"
+                | "with_head"
+                | "with_writers"
+        )
+    {
+        return Err(err(
+            "E-CERT-READONLY",
+            format!("`{name}` is forbidden in read-only certificate mode"),
+            span,
+        ));
+    }
     if matches!(
         name,
         "names" | "parts" | "writers" | "readers" | "delta" | "remove"

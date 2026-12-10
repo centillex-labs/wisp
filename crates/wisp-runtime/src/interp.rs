@@ -36,6 +36,7 @@ pub struct Interp {
     pub native_calls: u64,
     pub out: String,
     pub echo: bool,
+    pub read_only: bool,
     depth: usize,
     last_stack: Vec<f64>,
     pub timer: Option<std::time::Instant>,
@@ -111,6 +112,7 @@ impl Interp {
             native_calls: 0,
             out: String::new(),
             echo: true,
+            read_only: false,
             depth: 0,
             last_stack: vec![],
             timer: None,
@@ -321,6 +323,13 @@ impl Interp {
         for (k, p) in lv.path.iter().enumerate() {
             let meta = meta_of(navigate(env.get(&lv.base), &evs));
             if let Meta::Ref(r) = meta {
+                if self.read_only {
+                    return Err(err(
+                        "E-CERT-READONLY",
+                        "in-place network weight mutation is forbidden in read-only certificate mode",
+                        span,
+                    ));
+                }
                 // a net, path or part: write through the reference; the container is unchanged
                 return self.assign_ref(env, r, &lv.path[k..], v, op, span);
             }

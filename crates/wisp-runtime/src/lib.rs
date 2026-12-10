@@ -1,6 +1,7 @@
 //! Wisp runtime: values, tensors, nets, the harness, and the interpreter.
 
 pub mod builtins;
+pub mod certificate;
 pub mod decoder;
 mod decoder_api;
 mod decoder_weights;

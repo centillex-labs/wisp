@@ -1,6 +1,6 @@
 # Wisp Certificate Mode Specification (`certificate.wisp`)
 
-**Status:** Design Draft (`wisp-cert/v1`, Profile `thai-script-guard/v1alpha1`)
+**Status:** Implemented (`wisp-cert/v1`, Profile `thai-script-guard/v1alpha1`)
 
 Wisp Certificate Mode turns model auditing into a **read-only, cryptographically bound, executable verification contract**. Whenever `wisp` runs a file whose basename is **`certificate.wisp`**, it automatically enforces strict read-only verification.
 
