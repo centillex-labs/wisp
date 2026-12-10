@@ -13,6 +13,8 @@ Welcome to the Wisp documentation — a language and static runtime for **Weight
 - [Strings, Comparisons & File I/O](strings-and-io.md) — String operators (`==`, `!=`, `<`, `<=`, `>`, `>=`), `strutil` functions, glob matching, JSON/JSONL, NumPy `.npy`, plain-text I/O, and `file_sha256`.
 - [GGUF Files](gguf.md) — Reading F32/F16/BF16/Q8_0/K-quants (`Q4_0`..`Q6_K`), streaming `gguf_rewrite`, standalone `gguf_write`, and byte-exact preservation.
 - [Hugging Face Integration](huggingface.md) — Downloading and caching checkpoints with pinned revisions and checksums.
+- [Certificate Mode Spec](certificate-spec.md) — Read-only `certificate.wisp` verification mode and the `thai-script-guard/v1alpha1` profile.
+- [Thai Evaluation Datasets](thai-datasets.md) — Curated catalog of Thai exams, instruction, reasoning, domain, safety, and script-leak benchmarks.
 
 ## 3. Observation Harness & Safety Guarantees
 - [Budgets](budgets.md) — Observation pass budgets and changed-weight limits.

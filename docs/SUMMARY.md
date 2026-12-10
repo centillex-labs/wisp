@@ -13,6 +13,8 @@
 - [Strings, Comparisons & File I/O](strings-and-io.md)
 - [GGUF Files](gguf.md)
 - [Hugging Face Integration](huggingface.md)
+- [Certificate Mode Spec](certificate-spec.md)
+- [Thai Evaluation Datasets](thai-datasets.md)
 
 # Harness & Runtimes
 - [Budgets](budgets.md)
