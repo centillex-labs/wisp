@@ -1231,8 +1231,22 @@ impl Interp {
             {
                 return Ok(Value::Net(net_scale(n, 1.0 / k.data[0], k.tag).into_ref()));
             }
-            (Value::Str(x), Value::Str(y)) if matches!(op, BinOp::Eq | BinOp::Ne) => {
-                return Ok(Value::boolean((x == y) == (op == BinOp::Eq)));
+            (Value::Str(x), Value::Str(y))
+                if matches!(
+                    op,
+                    BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+                ) =>
+            {
+                let b = match op {
+                    BinOp::Eq => x == y,
+                    BinOp::Ne => x != y,
+                    BinOp::Lt => x < y,
+                    BinOp::Le => x <= y,
+                    BinOp::Gt => x > y,
+                    BinOp::Ge => x >= y,
+                    _ => unreachable!(),
+                };
+                return Ok(Value::boolean(b));
             }
             (Value::Net(_), _) | (_, Value::Net(_)) => {
                 return Err(err(

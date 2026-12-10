@@ -15,6 +15,7 @@ pub mod io;
 pub mod net;
 pub mod observations;
 pub mod ocr;
+pub mod strutil;
 pub mod tensor;
 pub mod testing;
 pub mod value;

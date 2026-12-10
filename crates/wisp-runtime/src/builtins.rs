@@ -144,6 +144,27 @@ pub const NAMES: &[&str] = &[
     "jsonl_write",
     "npy_read",
     "npy_write",
+    // string & text-file utilities
+    "lower",
+    "upper",
+    "strtrim",
+    "strsplit",
+    "strjoin",
+    "substr",
+    "strlen",
+    "strfind",
+    "str2double",
+    "strrepeat",
+    "strmatch_glob",
+    "str_between",
+    "strcmpi",
+    "strncmp",
+    "strncmpi",
+    "strorder",
+    "readtext",
+    "writetext",
+    "readlines",
+    "writelines",
     "mlp",
     "transformer",
     "copy",
@@ -1457,6 +1478,9 @@ pub fn call(
         }
         n if crate::weight_study::NAMES.contains(&n) => {
             crate::weight_study::call(it, name, a, span, nargout)
+        }
+        n if crate::strutil::NAMES.contains(&n) => {
+            crate::strutil::call(it, name, a, span, nargout)
         }
         "wload" => {
             need(1)?;

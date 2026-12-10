@@ -432,3 +432,52 @@ fn json_jsonl_and_npy_roundtrip() {
     );
     run_wisp(&code);
 }
+
+#[test]
+fn string_utils_and_text_file_io() {
+    let dir = tempdir().unwrap();
+    let txt_p = dir.path().join("notes.txt");
+    let lines_p = dir.path().join("prompts.txt");
+    let code = format!(
+        r#"
+        assert(strcmp(lower('OpenThai2.2'), 'openthai2.2'), 'lower');
+        assert(strcmp(upper('wisp'), 'WISP'), 'upper');
+        assert(strcmp(strtrim('  hello world  '), 'hello world'), 'strtrim');
+        assert(strlen('สวัสดี') == 6 && strlen('你好') == 2, 'Unicode strlen');
+        assert(strcmp(substr('สวัสดีครับ', 0, 6), 'สวัสดี'), 'Unicode substr');
+        assert(strcmp(substr('blk.39.ffn', -3), 'ffn'), 'negative substr');
+
+        parts = strsplit('blk.39.ffn_down_shexp.weight', '.');
+        assert(numel(parts) == 4 && strcmp(parts{{1}}, '39'), 'strsplit delim');
+        assert(str2double(parts{{1}}) == 39 && isnan(str2double('nope')), 'str2double');
+        assert(strcmp(strjoin(parts, '/'), 'blk/39/ffn_down_shexp/weight'), 'strjoin');
+        ws = strsplit(sprintf('  alpha   beta\tgamma  '));
+        assert(numel(ws) == 3 && strcmp(ws{{2}}, 'gamma'), 'strsplit whitespace');
+
+        idx = strfind('ababa', 'aba');
+        assert(numel(idx) == 2 && idx[0] == 0 && idx[1] == 2, 'strfind overlapping');
+        assert(strcmp(strrepeat('#', 5), '#####'), 'strrepeat');
+        assert(strmatch_glob('blk.39.ffn_down_shexp.weight', 'blk.*.ffn_down_shexp.*'), 'glob match');
+        assert(!strmatch_glob('blk.39.attn_q.weight', 'blk.*.ffn_down_shexp.*'), 'glob mismatch');
+        assert(strcmp(str_between('<think>reasoning here</think>answer', '<think>', '</think>'), 'reasoning here'), 'str_between');
+        assert(strcmp(str_between('blk.39.ffn_down', 'blk.', '.ffn'), '39'), 'str_between layer');
+
+        /* String comparison operators & functions */
+        assert('alpha' == 'alpha' && 'alpha' != 'beta', '== / != on strings');
+        assert('alpha' < 'beta' && 'alpha' <= 'alpha' && 'beta' > 'alpha' && 'beta' >= 'beta', '< <= > >= on strings');
+        assert(strcmpi('OpenThai', 'openthai') && !strcmpi('OpenThai', 'Qwen'), 'strcmpi');
+        assert(strncmp('blk.39.ffn', 'blk.39.attn', 6) && !strncmp('blk.39.ffn', 'blk.38.ffn', 6), 'strncmp');
+        assert(strncmpi('BLK.39.ffn', 'blk.39.attn', 6), 'strncmpi');
+        assert(strorder('abc', 'abd') == -1 && strorder('abc', 'abc') == 0 && strorder('abd', 'abc') == 1, 'strorder');
+
+        writetext('{txt_p}', 'hello wisp');
+        assert(strcmp(readtext('{txt_p}'), 'hello wisp'), 'readtext/writetext');
+        writelines('{lines_p}', {{'line 1', 'สวัสดี', '你好'}});
+        ls = readlines('{lines_p}');
+        assert(numel(ls) == 3 && strcmp(ls{{1}}, 'สวัสดี') && strcmp(ls{{2}}, '你好'), 'readlines/writelines');
+        "#,
+        txt_p = txt_p.to_str().unwrap(),
+        lines_p = lines_p.to_str().unwrap(),
+    );
+    run_wisp(&code);
+}
