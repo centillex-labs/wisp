@@ -2,6 +2,28 @@
 
 Wisp is a language for humans and AI agents to perform **[Weight Space Programming](https://rikiyat.github.io/blog/weight-space-programming/)**. It lets you inspect and edit model weights directly, using assertions to test whether targeted changes improve model behavior.
 
+## Install
+
+Prebuilt static binaries (`wisp` and `wispc`) are installed into `~/.local/bin` on Linux/macOS (no `sudo` required) and `%LOCALAPPDATA%\Programs\wisp\bin` on Windows.
+
+**Linux (x86_64) & macOS (Apple Silicon):**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/centillex-labs/wisp/main/install.sh | sh
+```
+
+**Windows (x64 PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/centillex-labs/wisp/main/install.ps1 | iex
+```
+
+To pin a version or custom directory:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/centillex-labs/wisp/main/install.sh | sh -s -- --version v0.1.0 --dir ~/.local/bin
+```
+
 ## Bonsai examples
 
 ### Strawberry: load, edit, and generate
