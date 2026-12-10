@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            archive: tar.gz
+            bin_ext: ""
+          - os: macos-14
+            target: aarch64-apple-darwin
+            archive: tar.gz
+            bin_ext: ""
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+            bin_ext: ".exe"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install musl-tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build static release binaries
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: cargo build --release --target ${{ matrix.target }} -p wisp-cli --bin wisp --bin wispc
+
+      - name: Verify linkage & smoke test
+        shell: bash
+        run: |
+          BIN="target/${{ matrix.target }}/release/wisp${{ matrix.bin_ext }}"
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            OUT=$(ldd "$BIN" 2>&1 || true)
+            echo "$OUT"
+            echo "$OUT" | grep -E "statically linked|not a dynamic executable"
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            otool -L "$BIN"
+            BAD=$(otool -L "$BIN" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/Library/)' || true)
+            [ -z "$BAD" ] || { echo "Non-system dylibs: $BAD"; exit 1; }
+          fi
+          "$BIN" --help > /dev/null
+
+      - name: Package archive (tar.gz)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME:-dev}"
+          PKG="wisp-${TAG}-${{ matrix.target }}"
+          mkdir -p "dist/${PKG}"
+          cp "target/${{ matrix.target }}/release/wisp" "dist/${PKG}/"
+          cp "target/${{ matrix.target }}/release/wispc" "dist/${PKG}/"
+          [ -f LICENSE ] && cp LICENSE "dist/${PKG}/" || true
+          [ -f README.md ] && cp README.md "dist/${PKG}/" || true
+          tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
+
+      - name: Package archive (zip)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "dev" }
+          $pkg = "wisp-$tag-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path "dist\$pkg" | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\wisp.exe" "dist\$pkg\"
+          Copy-Item "target\${{ matrix.target }}\release\wispc.exe" "dist\$pkg\"
+          if (Test-Path LICENSE) { Copy-Item LICENSE "dist\$pkg\" }
+          if (Test-Path README.md) { Copy-Item README.md "dist\$pkg\" }
+          Compress-Archive -Path "dist\$pkg" -DestinationPath "dist\$pkg.zip" -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wisp-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum *.tar.gz *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS.txt

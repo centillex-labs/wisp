@@ -9,3 +9,5 @@ license = "MIT"
 
 [profile.release]
 debug = false
+lto = "thin"
+strip = "symbols"
