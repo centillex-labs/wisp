@@ -1,18 +1,27 @@
 # Wisp
 
-Wisp is a language for humans and AI agents to perform **[Weight Space Programming](https://rikiyat.github.io/blog/weight-space-programming/)**. It lets you inspect and edit model weights directly, using assertions to test whether targeted changes improve model behavior.
+[![CI](https://github.com/centillex-labs/wisp/actions/workflows/ci.yml/badge.svg)](https://github.com/centillex-labs/wisp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/centillex-labs/wisp)](https://github.com/centillex-labs/wisp/releases)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://centillex-labs.github.io/wisp/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+Wisp is a language and standalone static runtime for **[Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming/)** — built for humans and AI agents to inspect, diff, calibrate, edit, and test neural network weights directly with **zero Python dependencies**.
+
+> **Documentation:** **[centillex-labs.github.io/wisp](https://centillex-labs.github.io/wisp/)** · [Getting Started](docs/getting-started.md) · [Forensics & Solvers](docs/forensics.md) · [Strings & I/O](docs/strings-and-io.md) · [GGUF](docs/gguf.md)
+
+---
 
 ## Install
 
-Prebuilt static binaries (`wisp` and `wispc`) are installed into `~/.local/bin` on Linux/macOS (no `sudo` required) and `%LOCALAPPDATA%\Programs\wisp\bin` on Windows.
+Prebuilt static binaries (`wisp` and `wispc`) install into `~/.local/bin` on Linux/macOS (no `sudo` required) and `%LOCALAPPDATA%\Programs\wisp\bin` on Windows, with automatic SHA-256 verification.
 
-**Linux (x86_64) & macOS (Apple Silicon):**
+**Linux (x86_64, static musl) & macOS (Apple Silicon):**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/centillex-labs/wisp/main/install.sh | sh
 ```
 
-**Windows (x64 PowerShell):**
+**Windows (x64, static CRT — PowerShell):**
 
 ```powershell
 irm https://raw.githubusercontent.com/centillex-labs/wisp/main/install.ps1 | iex
@@ -23,6 +32,33 @@ To pin a version or custom directory:
 ```sh
 curl -fsSL https://raw.githubusercontent.com/centillex-labs/wisp/main/install.sh | sh -s -- --version v0.1.0 --dir ~/.local/bin
 ```
+
+---
+
+## Why Wisp?
+
+- **Zero-Python Weight-Space Forensics:** Stream-read and decode **GGUF** (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`..`Q6_K`) and **sharded Hugging Face SafeTensors** directly in Rayon-parallel Rust. Slice individual rows (`gguf_read_rows`, `safetensors_read_rows`), diff two multi-GB models (`gguf_diff`, `safetensors_diff`), and scan layer pathways (`gguf_pathway_scan`) at `--budget 0`.
+- **Closed-Form Calibration Built In:** `ridge_dual`, `alphaedit_solve`, `cv_separability`, `gram_svd`, `neuron_scan`, `logit_margin`, `tok_decode_vocab`, and Unicode `vocab_mask` (`thai`, `han_only`, `en_cap_bare`, etc.) out of the box.
+- **Byte-Exact Model Rewriting:** `gguf_rewrite` edits only targeted tensors while copying every untouched tensor (including `IQ*` / `NVFP4`) byte for byte, with SHA-256 verification.
+- **Explicit Observation Budgets & Paired Confirmation:** Every forward pass is metered (`--budget N`); held-out confirmation sets cannot be observed before `confirm(...)`.
+- **First-Class Unit Tests & Persistent Kernel:** Write `test_*(ctx)` suites (`wisp test`) or drive an interactive JSON session for AI agents (`wisp kernel`).
+- **Single Static Executable:** Zero runtime dependencies — ships as a standalone binary for Linux x64, macOS aarch64, and Windows x64.
+
+---
+
+## Documentation Map
+
+| Topic | Guide |
+| --- | --- |
+| Install, CLI & first script | [Getting Started](docs/getting-started.md) |
+| Weight-space forensics & closed-form solvers | [Forensics & Solvers](docs/forensics.md) |
+| Strings, comparisons, JSON/JSONL, NPY & text I/O | [Strings & File I/O](docs/strings-and-io.md) |
+| GGUF K-quants, row slicing, `gguf_write` & `gguf_rewrite` | [GGUF Files](docs/gguf.md) |
+| Observation budgets, confirmation & unit tests | [Budgets](docs/budgets.md) · [Observations](docs/observations.md) · [Testing](docs/testing.md) |
+| Persistent agent kernel & embedded Wispy frontend | [Kernel Mode](docs/kernel.md) · [Wispy](docs/wispy.md) · [Security](docs/python-security.md) |
+| Full table of contents | [docs/README.md](docs/README.md) |
+
+---
 
 ## Bonsai examples
 

@@ -26,9 +26,13 @@ patches and the changed-weight budget do not apply to GGUF files.
 | `gguf_size(file, name)` | Shape as a row vector, outermost dimension first. |
 | `gguf_meta(file, key [, default])` | A metadata value: number, logical, string, numeric row, or cell of strings. A missing key is an error unless `default` is given. |
 | `gguf_read(file, name)` | The tensor as a float64 array. |
+| `gguf_read_rows(file, name, row_ids)` | Decode only the requested 0-based rows of a 2D tensor without loading the entire tensor. |
+| `gguf_summary(file [, pattern])` | Metadata-only cell of structs `{name, type, shape, numel, bytes}` for matching tensors. |
+| `gguf_write(out, tensors_struct [, 'arch', ...] [, 'type', ...] [, 'meta', ...])` | Write a standalone GGUF v3 file from a struct of tensors; returns `{written, bytes, sha256}`. |
+| `gguf_diff(file_a, file_b [, pattern] [, 'top_k', N])` | Streaming tensor-by-tensor diff sorted by `rel_diff` descending (`frob_a`, `frob_b`, `diff_frob`, `rel_diff`, `max_abs`, `cos`). |
+| `gguf_pathway_scan(file, pattern, u_dir)` | Streaming multi-layer projection scan against `u_dir` (`names`, `frob`, `iso`, `proj_norm`, `align_ratio`, `max_neuron`, `max_neuron_idx`, `max_zscore`). |
 
-`gguf_read` decodes F32, F64, F16, BF16, Q8_0 and the integer types. Any other type fails with
-`E-IO`: Wisp can copy it but not decode it.
+`gguf_read` and `gguf_read_rows` decode **`F32`, `F64`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`**, and the integer types (`I8`, `I16`, `I32`, `I64`). Any other type (such as `IQ*` or `NVFP4`) fails with `E-IO` on read, while `gguf_rewrite` still copies it byte for byte.
 
 Shapes are row-major with the outermost dimension first, the reverse of the order stored in the
 file. This matches numpy's view of the same tensor. A one-dimensional tensor is an n-by-1 column.

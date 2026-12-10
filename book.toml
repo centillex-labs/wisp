@@ -1,0 +1,24 @@
+[book]
+title = "Wisp — Weight-Space Programming"
+authors = ["Centillex Labs"]
+language = "en"
+src = "docs"
+
+[build]
+build-dir = "book"
+
+[output.html]
+default-theme = "navy"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/centillex-labs/wisp"
+edit-url-template = "https://github.com/centillex-labs/wisp/edit/main/{path}"
+site-url = "/wisp/"
+mathjax-support = true
+
+[output.html.search]
+enable = true
+limit-results = 30
+use-boolean-and = true
+boost-title = 2
+boost-hierarchy = 1
+boost-paragraph = 1
