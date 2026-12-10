@@ -105,6 +105,45 @@ pub const NAMES: &[&str] = &[
     "gguf_meta",
     "gguf_read",
     "gguf_rewrite",
+    "gguf_write",
+    // forensics, vocab/Unicode, solvers, and I/O
+    "tok_decode_vocab",
+    "utf8_codepoints",
+    "vocab_mask",
+    "strcmp",
+    "contains",
+    "std",
+    "percentile",
+    "argsort",
+    "col_sum",
+    "gram_svd",
+    "neuron_scan",
+    "ridge_dual",
+    "alphaedit_solve",
+    "logit_margin",
+    "cv_separability",
+    "safetensors_read",
+    "json_read",
+    "jsonl_read",
+    "file_sha256",
+    // weight-dump & weight-study forensics
+    "gguf_read_rows",
+    "gguf_summary",
+    "gguf_diff",
+    "gguf_pathway_scan",
+    "safetensors_names",
+    "safetensors_info",
+    "safetensors_read_rows",
+    "safetensors_write",
+    "safetensors_diff",
+    "row_norm",
+    "col_norm",
+    "cos_sim",
+    "weight_stats",
+    "json_write",
+    "jsonl_write",
+    "npy_read",
+    "npy_write",
     "mlp",
     "transformer",
     "copy",
@@ -1413,6 +1452,12 @@ pub fn call(
         }
         // ------------------------------------------------ networks
         n if crate::gguf::NAMES.contains(&n) => crate::gguf::call(it, name, a, span),
+        n if crate::forensics::NAMES.contains(&n) => {
+            crate::forensics::call(it, name, a, span, nargout)
+        }
+        n if crate::weight_study::NAMES.contains(&n) => {
+            crate::weight_study::call(it, name, a, span, nargout)
+        }
         "wload" => {
             need(1)?;
             let path = string(&a[0], span, "the file")?;

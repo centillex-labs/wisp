@@ -4,6 +4,7 @@ pub mod builtins;
 pub mod decoder;
 mod decoder_api;
 mod decoder_weights;
+pub mod forensics;
 pub mod forward;
 pub mod gguf;
 pub mod harness;
@@ -17,5 +18,6 @@ pub mod ocr;
 pub mod tensor;
 pub mod testing;
 pub mod value;
+pub mod weight_study;
 
 pub use interp::Interp;

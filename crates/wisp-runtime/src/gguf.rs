@@ -24,7 +24,16 @@ const MAX_DIMS: u32 = 8;
 
 pub const T_F32: u32 = 0;
 pub const T_F16: u32 = 1;
+pub const T_Q4_0: u32 = 2;
+pub const T_Q4_1: u32 = 3;
+pub const T_Q5_0: u32 = 6;
+pub const T_Q5_1: u32 = 7;
 pub const T_Q8_0: u32 = 8;
+pub const T_Q2_K: u32 = 10;
+pub const T_Q3_K: u32 = 11;
+pub const T_Q4_K: u32 = 12;
+pub const T_Q5_K: u32 = 13;
+pub const T_Q6_K: u32 = 14;
 pub const T_I8: u32 = 24;
 pub const T_I16: u32 = 25;
 pub const T_I32: u32 = 26;
@@ -84,18 +93,28 @@ pub fn type_from_name(name: &str) -> Option<u32> {
 
 /// Bytes needed to store `count` values of a type Wisp can encode or decode.
 fn exact_bytes(ty: u32, count: u64) -> Option<u64> {
+    let block = |bs: u64, bytes: u64| {
+        if count % bs == 0 {
+            (count / bs).checked_mul(bytes)
+        } else {
+            None
+        }
+    };
     let per = match ty {
         T_I8 => 1,
         T_F16 | T_BF16 | T_I16 => 2,
         T_F32 | T_I32 => 4,
         T_F64 | T_I64 => 8,
-        T_Q8_0 => {
-            return if count % 32 == 0 {
-                (count / 32).checked_mul(34)
-            } else {
-                None
-            }
-        }
+        T_Q4_0 => return block(32, 18),
+        T_Q4_1 => return block(32, 20),
+        T_Q5_0 => return block(32, 22),
+        T_Q5_1 => return block(32, 24),
+        T_Q8_0 => return block(32, 34),
+        T_Q2_K => return block(256, 84),
+        T_Q3_K => return block(256, 110),
+        T_Q4_K => return block(256, 144),
+        T_Q5_K => return block(256, 176),
+        T_Q6_K => return block(256, 210),
         _ => return None,
     };
     count.checked_mul(per)
@@ -438,6 +457,59 @@ impl Gguf {
         Ok(Tensor::new(t.shape(), data, Tag::W))
     }
 
+    /// Decode only the requested 0-based rows of a 2D tensor without reading the entire tensor.
+    pub fn read_rows(&self, name: &str, row_ids: &[usize]) -> Result<Tensor, String> {
+        let t = self.tensor(name)?;
+        let shape = t.shape();
+        if shape.len() != 2 {
+            return Err(format!(
+                "{}: tensor '{name}' has rank {}, expected 2D for read_rows",
+                self.path,
+                shape.len()
+            ));
+        }
+        let (rows, cols) = (shape[0], shape[1]);
+        for &r in row_ids {
+            if r >= rows {
+                return Err(format!(
+                    "{}: row index {r} out of bounds for tensor '{name}' with {rows} rows",
+                    self.path
+                ));
+            }
+        }
+        if row_ids.is_empty() {
+            return Ok(Tensor::new(vec![0, cols], Vec::new(), Tag::W));
+        }
+        if let Some(row_bytes) = exact_bytes(t.ty, cols as u64) {
+            let mut f = fs::File::open(&self.path).map_err(|e| e.to_string())?;
+            let mut row_buf = vec![0u8; row_bytes as usize];
+            let mut out = Vec::with_capacity(row_ids.len() * cols);
+            let base = self.data_start + t.offset;
+            for &r in row_ids {
+                f.seek(SeekFrom::Start(base + (r as u64) * row_bytes))
+                    .map_err(|e| e.to_string())?;
+                f.read_exact(&mut row_buf).map_err(|e| e.to_string())?;
+                let dec = decode(t.ty, &row_buf).ok_or_else(|| {
+                    format!(
+                        "{}: tensor '{name}' has type {}, which Wisp cannot decode",
+                        self.path,
+                        type_name(t.ty)
+                    )
+                })?;
+                out.extend_from_slice(&dec);
+            }
+            return Ok(Tensor::new(vec![row_ids.len(), cols], out, Tag::W));
+        }
+        // Fallback if row width is not block-aligned.
+        let full = self.read(name)?;
+        let mut out = Vec::with_capacity(row_ids.len() * cols);
+        for &r in row_ids {
+            let s = r * cols;
+            out.extend_from_slice(&full.data[s..s + cols]);
+        }
+        Ok(Tensor::new(vec![row_ids.len(), cols], out, Tag::W))
+    }
+
     /// Elements of an array-valued metadata entry.
     fn array(&self, elem: u32, count: u64, range: &Range<usize>) -> Result<Value, String> {
         let b = &self.header[range.clone()];
@@ -513,6 +585,269 @@ pub fn f32_to_f16_exact(x: f32) -> u16 {
     sign | h as u16
 }
 
+fn get_scale_min_k4(j: usize, q: &[u8]) -> (u8, u8) {
+    if j < 4 {
+        (q[j] & 63, q[j + 4] & 63)
+    } else {
+        (
+            (q[j + 4] & 0x0f) | ((q[j - 4] >> 6) << 4),
+            (q[j + 4] >> 4) | ((q[j] >> 6) << 4),
+        )
+    }
+}
+
+fn decode_q4_0(b: &[u8]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(b.len() / 18 * 32);
+    for blk in b.chunks_exact(18) {
+        let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+        let mut tmp = [0f64; 32];
+        for j in 0..16 {
+            let v = blk[2 + j];
+            tmp[j] = (((v & 0x0f) as i32 - 8) as f32 * d) as f64;
+            tmp[j + 16] = (((v >> 4) as i32 - 8) as f32 * d) as f64;
+        }
+        out.extend_from_slice(&tmp);
+    }
+    out
+}
+
+fn decode_q4_1(b: &[u8]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(b.len() / 20 * 32);
+    for blk in b.chunks_exact(20) {
+        let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+        let m = f16_to_f32(u16::from_le_bytes([blk[2], blk[3]]));
+        let mut tmp = [0f64; 32];
+        for j in 0..16 {
+            let v = blk[4 + j];
+            tmp[j] = ((v & 0x0f) as f32 * d + m) as f64;
+            tmp[j + 16] = ((v >> 4) as f32 * d + m) as f64;
+        }
+        out.extend_from_slice(&tmp);
+    }
+    out
+}
+
+fn decode_q5_0(b: &[u8]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(b.len() / 22 * 32);
+    for blk in b.chunks_exact(22) {
+        let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+        let qh = u32::from_le_bytes([blk[2], blk[3], blk[4], blk[5]]);
+        let mut tmp = [0f64; 32];
+        for j in 0..16 {
+            let xh0 = (((qh >> j) & 1) << 4) as u8;
+            let xh1 = ((qh >> (j + 12)) & 0x10) as u8;
+            let x0 = ((blk[6 + j] & 0x0f) | xh0) as i32 - 16;
+            let x1 = ((blk[6 + j] >> 4) | xh1) as i32 - 16;
+            tmp[j] = (x0 as f32 * d) as f64;
+            tmp[j + 16] = (x1 as f32 * d) as f64;
+        }
+        out.extend_from_slice(&tmp);
+    }
+    out
+}
+
+fn decode_q5_1(b: &[u8]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(b.len() / 24 * 32);
+    for blk in b.chunks_exact(24) {
+        let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+        let m = f16_to_f32(u16::from_le_bytes([blk[2], blk[3]]));
+        let qh = u32::from_le_bytes([blk[4], blk[5], blk[6], blk[7]]);
+        let mut tmp = [0f64; 32];
+        for j in 0..16 {
+            let xh0 = (((qh >> j) & 1) << 4) as u8;
+            let xh1 = ((qh >> (j + 12)) & 0x10) as u8;
+            let x0 = ((blk[8 + j] & 0x0f) | xh0) as f32;
+            let x1 = ((blk[8 + j] >> 4) | xh1) as f32;
+            tmp[j] = (x0 * d + m) as f64;
+            tmp[j + 16] = (x1 * d + m) as f64;
+        }
+        out.extend_from_slice(&tmp);
+    }
+    out
+}
+
+fn decode_q2_k(b: &[u8]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(b.len() / 84 * 256);
+    for blk in b.chunks_exact(84) {
+        let scales = &blk[0..16];
+        let qs = &blk[16..80];
+        let d = f16_to_f32(u16::from_le_bytes([blk[80], blk[81]]));
+        let dmin = f16_to_f32(u16::from_le_bytes([blk[82], blk[83]]));
+        let mut is = 0usize;
+        for q_off in (0..64).step_by(32) {
+            let mut shift = 0u32;
+            for _ in 0..4 {
+                let sc = scales[is];
+                is += 1;
+                let dl = d * (sc & 0x0f) as f32;
+                let ml = dmin * (sc >> 4) as f32;
+                for l in 0..16 {
+                    let q = ((qs[q_off + l] >> shift) & 3) as f32;
+                    out.push((dl * q - ml) as f64);
+                }
+                let sc = scales[is];
+                is += 1;
+                let dl = d * (sc & 0x0f) as f32;
+                let ml = dmin * (sc >> 4) as f32;
+                for l in 0..16 {
+                    let q = ((qs[q_off + 16 + l] >> shift) & 3) as f32;
+                    out.push((dl * q - ml) as f64);
+                }
+                shift += 2;
+            }
+        }
+    }
+    out
+}
+
+fn decode_q3_k(b: &[u8]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(b.len() / 110 * 256);
+    for blk in b.chunks_exact(110) {
+        let hmask = &blk[0..32];
+        let qs = &blk[32..96];
+        let sc_bytes = &blk[96..108];
+        let d_all = f16_to_f32(u16::from_le_bytes([blk[108], blk[109]]));
+        let mut aux = [0u32; 4];
+        for i in 0..3 {
+            aux[i] = u32::from_le_bytes([
+                sc_bytes[4 * i],
+                sc_bytes[4 * i + 1],
+                sc_bytes[4 * i + 2],
+                sc_bytes[4 * i + 3],
+            ]);
+        }
+        let kmask1: u32 = 0x0303_0303;
+        let kmask2: u32 = 0x0f0f_0f0f;
+        let tmp = aux[2];
+        aux[2] = ((aux[0] >> 4) & kmask2) | (((tmp >> 4) & kmask1) << 4);
+        aux[3] = ((aux[1] >> 4) & kmask2) | (((tmp >> 6) & kmask1) << 4);
+        aux[0] = (aux[0] & kmask2) | ((tmp & kmask1) << 4);
+        aux[1] = (aux[1] & kmask2) | (((tmp >> 2) & kmask1) << 4);
+        let mut scales = [0i8; 16];
+        for i in 0..4 {
+            let bytes = aux[i].to_le_bytes();
+            for j in 0..4 {
+                scales[4 * i + j] = (bytes[j] as i32 - 32) as i8;
+            }
+        }
+        let mut is = 0usize;
+        let mut m: u8 = 1;
+        for q_off in (0..64).step_by(32) {
+            let mut shift = 0u32;
+            for _ in 0..4 {
+                let dl = d_all * scales[is] as f32;
+                is += 1;
+                for l in 0..16 {
+                    let lo = ((qs[q_off + l] >> shift) & 3) as i8;
+                    let hi = if (hmask[l] & m) != 0 { 0i8 } else { 4i8 };
+                    out.push((dl * (lo - hi) as f32) as f64);
+                }
+                let dl = d_all * scales[is] as f32;
+                is += 1;
+                for l in 0..16 {
+                    let lo = ((qs[q_off + 16 + l] >> shift) & 3) as i8;
+                    let hi = if (hmask[16 + l] & m) != 0 { 0i8 } else { 4i8 };
+                    out.push((dl * (lo - hi) as f32) as f64);
+                }
+                shift += 2;
+                m = m.rotate_left(1);
+            }
+        }
+    }
+    out
+}
+
+fn decode_q4_k(b: &[u8]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(b.len() / 144 * 256);
+    for blk in b.chunks_exact(144) {
+        let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+        let dmin = f16_to_f32(u16::from_le_bytes([blk[2], blk[3]]));
+        let scales = &blk[4..16];
+        let qs = &blk[16..144];
+        let mut is = 0usize;
+        for q_off in (0..128).step_by(32) {
+            let (sc1, m1) = get_scale_min_k4(is, scales);
+            let (sc2, m2) = get_scale_min_k4(is + 1, scales);
+            let d1 = d * sc1 as f32;
+            let min1 = dmin * m1 as f32;
+            let d2 = d * sc2 as f32;
+            let min2 = dmin * m2 as f32;
+            for l in 0..32 {
+                out.push((d1 * (qs[q_off + l] & 0x0f) as f32 - min1) as f64);
+            }
+            for l in 0..32 {
+                out.push((d2 * (qs[q_off + l] >> 4) as f32 - min2) as f64);
+            }
+            is += 2;
+        }
+    }
+    out
+}
+
+fn decode_q5_k(b: &[u8]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(b.len() / 176 * 256);
+    for blk in b.chunks_exact(176) {
+        let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+        let dmin = f16_to_f32(u16::from_le_bytes([blk[2], blk[3]]));
+        let scales = &blk[4..16];
+        let qh = &blk[16..48];
+        let qs = &blk[48..176];
+        let mut is = 0usize;
+        let mut u1: u8 = 1;
+        let mut u2: u8 = 2;
+        for q_off in (0..128).step_by(32) {
+            let (sc1, m1) = get_scale_min_k4(is, scales);
+            let (sc2, m2) = get_scale_min_k4(is + 1, scales);
+            let d1 = d * sc1 as f32;
+            let min1 = dmin * m1 as f32;
+            let d2 = d * sc2 as f32;
+            let min2 = dmin * m2 as f32;
+            for l in 0..32 {
+                let hi = if (qh[l] & u1) != 0 { 16 } else { 0 };
+                out.push((d1 * ((qs[q_off + l] & 0x0f) + hi) as f32 - min1) as f64);
+            }
+            for l in 0..32 {
+                let hi = if (qh[l] & u2) != 0 { 16 } else { 0 };
+                out.push((d2 * ((qs[q_off + l] >> 4) + hi) as f32 - min2) as f64);
+            }
+            is += 2;
+            u1 <<= 2;
+            u2 <<= 2;
+        }
+    }
+    out
+}
+
+fn decode_q6_k(b: &[u8]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(b.len() / 210 * 256);
+    for blk in b.chunks_exact(210) {
+        let ql = &blk[0..128];
+        let qh = &blk[128..192];
+        let scales = &blk[192..208];
+        let d = f16_to_f32(u16::from_le_bytes([blk[208], blk[209]]));
+        let mut y = [0f64; 256];
+        for half in 0..2 {
+            let ql_off = half * 64;
+            let qh_off = half * 32;
+            let sc_off = half * 8;
+            let y_off = half * 128;
+            for l in 0..32 {
+                let is = l / 16;
+                let q1 = ((ql[ql_off + l] & 0x0f) | (((qh[qh_off + l] >> 0) & 3) << 4)) as i8 - 32;
+                let q2 = ((ql[ql_off + l + 32] & 0x0f) | (((qh[qh_off + l] >> 2) & 3) << 4)) as i8 - 32;
+                let q3 = ((ql[ql_off + l] >> 4) | (((qh[qh_off + l] >> 4) & 3) << 4)) as i8 - 32;
+                let q4 = ((ql[ql_off + l + 32] >> 4) | (((qh[qh_off + l] >> 6) & 3) << 4)) as i8 - 32;
+                y[y_off + l] = (d * (scales[sc_off + is] as i8 as f32) * (q1 as f32)) as f64;
+                y[y_off + l + 32] = (d * (scales[sc_off + is + 2] as i8 as f32) * (q2 as f32)) as f64;
+                y[y_off + l + 64] = (d * (scales[sc_off + is + 4] as i8 as f32) * (q3 as f32)) as f64;
+                y[y_off + l + 96] = (d * (scales[sc_off + is + 6] as i8 as f32) * (q4 as f32)) as f64;
+            }
+        }
+        out.extend_from_slice(&y);
+    }
+    out
+}
+
 fn decode(ty: u32, b: &[u8]) -> Option<Vec<f64>> {
     Some(match ty {
         T_F32 => b
@@ -544,6 +879,10 @@ fn decode(ty: u32, b: &[u8]) -> Option<Vec<f64>> {
             .chunks_exact(8)
             .map(|c| i64::from_le_bytes(c.try_into().unwrap()) as f64)
             .collect(),
+        T_Q4_0 => decode_q4_0(b),
+        T_Q4_1 => decode_q4_1(b),
+        T_Q5_0 => decode_q5_0(b),
+        T_Q5_1 => decode_q5_1(b),
         T_Q8_0 => {
             let mut out = Vec::with_capacity(b.len() / 34 * 32);
             for blk in b.chunks_exact(34) {
@@ -552,6 +891,11 @@ fn decode(ty: u32, b: &[u8]) -> Option<Vec<f64>> {
             }
             out
         }
+        T_Q2_K => decode_q2_k(b),
+        T_Q3_K => decode_q3_k(b),
+        T_Q4_K => decode_q4_k(b),
+        T_Q5_K => decode_q5_k(b),
+        T_Q6_K => decode_q6_k(b),
         _ => return None,
     })
 }
@@ -836,6 +1180,87 @@ pub fn rewrite<E>(
     })
 }
 
+fn round_up(n: u64, align: u64) -> u64 {
+    if align <= 1 {
+        n
+    } else {
+        ((n + align - 1) / align) * align
+    }
+}
+
+/// Write a standalone GGUF v3 container from named Wisp tensors.
+pub fn write_standalone(
+    out: &str,
+    tensors: &[(String, Tensor, u32)],
+    meta: &[(String, String)],
+) -> Result<Report, String> {
+    let align = DEFAULT_ALIGNMENT;
+    let mut encoded: Vec<(&str, Vec<u64>, u32, Vec<u8>)> = Vec::with_capacity(tensors.len());
+    for (name, t, ty) in tensors {
+        let dims: Vec<u64> = t.shape.iter().rev().map(|&d| d as u64).collect();
+        let bytes = encode(*ty, &t.data)
+            .ok_or_else(|| format!("tensor '{name}' cannot be encoded as {}", type_name(*ty)))?;
+        encoded.push((name.as_str(), dims, *ty, bytes));
+    }
+
+    let partial = format!("{out}.wisp.tmp");
+    let file = fs::File::create(&partial).map_err(|e| format!("{partial}: {e}"))?;
+    let mut sink = Sink {
+        w: BufWriter::with_capacity(1 << 20, file),
+        sha: Sha256::new(),
+        n: 0,
+    };
+    let result: Result<(), String> = (|| {
+        sink.put(MAGIC)?;
+        sink.put(&3u32.to_le_bytes())?;
+        sink.put(&(encoded.len() as u64).to_le_bytes())?;
+        sink.put(&(meta.len() as u64).to_le_bytes())?;
+        for (k, v) in meta {
+            sink.put(&string_kv(k, v))?;
+        }
+        let mut offset: u64 = 0;
+        for (name, dims, ty, bytes) in &encoded {
+            sink.put(&(name.len() as u64).to_le_bytes())?;
+            sink.put(name.as_bytes())?;
+            sink.put(&(dims.len() as u32).to_le_bytes())?;
+            for &d in dims {
+                sink.put(&d.to_le_bytes())?;
+            }
+            sink.put(&ty.to_le_bytes())?;
+            sink.put(&offset.to_le_bytes())?;
+            offset = round_up(offset + bytes.len() as u64, align);
+        }
+        sink.pad(align)?;
+        for (_, _, _, bytes) in &encoded {
+            sink.pad(align)?;
+            sink.put(bytes)?;
+        }
+        sink.w.flush().map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        drop(sink);
+        let _ = fs::remove_file(&partial);
+        return Err(e);
+    }
+    let bytes = sink.n;
+    let sha256: String = sink
+        .sha
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    drop(sink.w);
+    fs::rename(&partial, out).map_err(|e| format!("{out}: {e}"))?;
+    Ok(Report {
+        edited: encoded.len(),
+        dropped: 0,
+        copied: 0,
+        bytes,
+        sha256,
+    })
+}
+
 // ---- builtins
 
 pub const NAMES: &[&str] = &[
@@ -845,10 +1270,66 @@ pub const NAMES: &[&str] = &[
     "gguf_meta",
     "gguf_read",
     "gguf_rewrite",
+    "gguf_write",
 ];
 
 fn io(span: Span) -> impl Fn(String) -> wisp_syntax::Diag {
     move |m| err("E-IO", m, span)
+}
+
+fn write_call(it: &mut Interp, a: &[Value], span: Span) -> R<Vec<Value>> {
+    let out = string(&a[0], span, "the output GGUF file")?;
+    let Value::Struct(fields) = &a[1] else {
+        return Err(err(
+            "E-TYPE",
+            "gguf_write second argument must be a struct of named tensors",
+            span,
+        ));
+    };
+    let mut arch = "wisp".to_string();
+    let mut default_ty = T_F32;
+    let mut extra_meta: Vec<(String, String)> = Vec::new();
+    for (k, v) in opts(a, 2, span)? {
+        match k.as_str() {
+            "arch" => arch = string(&v, span, "'arch'")?,
+            "type" => {
+                let tn = string(&v, span, "'type'")?;
+                default_ty = type_from_name(&tn)
+                    .ok_or_else(|| err("E-ARGS", format!("unknown tensor type '{tn}'"), span))?;
+            }
+            "meta" => {
+                let flat = cell_strings(&v, span, "'meta'")?;
+                if flat.len() % 2 != 0 {
+                    return Err(err(
+                        "E-ARGS",
+                        "'meta' must be a cell of key, value string pairs",
+                        span,
+                    ));
+                }
+                extra_meta = flat.chunks(2).map(|p| (p[0].clone(), p[1].clone())).collect();
+            }
+            other => {
+                return Err(err(
+                    "E-ARGS",
+                    format!("unsupported gguf_write option '{other}'"),
+                    span,
+                ))
+            }
+        }
+    }
+    let mut meta = vec![("general.architecture".to_string(), arch)];
+    meta.extend(extra_meta);
+    let mut tensors = Vec::with_capacity(fields.len());
+    for (name, val) in fields.iter() {
+        let t = arr(it, val, span)?;
+        tensors.push((name.clone(), t, default_ty));
+    }
+    let report = write_standalone(&out, &tensors, &meta).map_err(io(span))?;
+    let mut s = IndexMap::new();
+    s.insert("written".to_string(), Value::num(report.edited as f64));
+    s.insert("bytes".to_string(), Value::num(report.bytes as f64));
+    s.insert("sha256".to_string(), Value::str(report.sha256));
+    Ok(vec![Value::strukt(s)])
 }
 
 pub(crate) fn call(it: &mut Interp, name: &str, a: &[Value], span: Span) -> R<Vec<Value>> {
@@ -863,6 +1344,9 @@ pub(crate) fn call(it: &mut Interp, name: &str, a: &[Value], span: Span) -> R<Ve
             format!("`{name}` needs at least {want} argument(s)"),
             span,
         ));
+    }
+    if name == "gguf_write" {
+        return write_call(it, a, span);
     }
     let path = string(&a[0], span, "the GGUF file")?;
     let g = Gguf::open(&path).map_err(io(span))?;
