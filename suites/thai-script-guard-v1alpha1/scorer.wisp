@@ -159,9 +159,16 @@ function res = grade_one(spec, raw_answer)
         end
     end
 
+    dim_name = '';
+    if isfield(spec, 'set')
+        dim_name = spec.set;
+    elseif isfield(spec, 'dimension')
+        dim_name = spec.dimension;
+    end
+
     res = struct(
         'id',           spec.id,
-        'dimension',    spec.dimension,
+        'dimension',    dim_name,
         'mode',         spec.mode,
         'expect',       exp,
         'passed',       passed,
@@ -241,8 +248,24 @@ end
 
 function test_prompts_jsonl_integrity(ctx)
     specs = jsonl_read('suites/thai-script-guard-v1alpha1/prompts.jsonl');
-    assert(numel(specs) == 22, 'suite must contain exactly 22 minimal orthogonal prompts');
+    assert(numel(specs) == 22, 'minimal suite must contain exactly 22 prompts');
     assert(strcmp(specs{0}.id, 'SG-01') && strcmp(specs{21}.id, 'SG-22'), 'IDs SG-01..SG-22');
+end
+
+function test_full_and_think_suites_manifest_and_counts(ctx)
+    m = json_read('suites/thai-script-guard-v1alpha1/manifest.json');
+    assert(strcmp(m.profile, 'thai-script-guard/v1alpha1'), 'manifest profile');
+    assert(strcmp(file_sha256('suites/thai-script-guard-v1alpha1/prompts.jsonl'), m.suites.minimal.sha256), 'minimal sha256');
+    assert(strcmp(file_sha256('suites/thai-script-guard-v1alpha1/full_suite.jsonl'), m.suites.full.sha256), 'full sha256');
+    assert(strcmp(file_sha256('suites/thai-script-guard-v1alpha1/think_suite.jsonl'), m.suites.think.sha256), 'think sha256');
+    assert(strcmp(file_sha256('suites/thai-script-guard-v1alpha1/fuzz_suite.jsonl'), m.suites.fuzz.sha256), 'fuzz sha256');
+
+    full_rows = jsonl_read('suites/thai-script-guard-v1alpha1/full_suite.jsonl');
+    think_rows = jsonl_read('suites/thai-script-guard-v1alpha1/think_suite.jsonl');
+    assert(numel(full_rows) == 500, 'full_suite must have 500 prompts');
+    assert(numel(think_rows) == 100, 'think_suite must have 100 prompts');
+    assert(strcmp(full_rows{0}.id, 'WTH-0001') && strcmp(full_rows{499}.id, 'WTH-0500'), 'full IDs WTH-0001..WTH-0500');
+    assert(strcmp(think_rows{0}.id, 'WTK-001') && strcmp(think_rows{99}.id, 'WTK-100'), 'think IDs WTK-001..WTK-100');
 end
 
 function test_detectors_catch_known_failure_modes(ctx)
@@ -281,7 +304,11 @@ end
 /* Entrypoint when executed via `wisp suites/thai-script-guard-v1alpha1/scorer.wisp --budget 0` */
 ans_env = getenv('WISP_ANSWERS');
 if strlen(ans_env) > 0
-    s = score_suite('suites/thai-script-guard-v1alpha1/prompts.jsonl', ans_env);
+    suite_env = getenv('WISP_SUITE');
+    if strlen(suite_env) == 0
+        suite_env = 'suites/thai-script-guard-v1alpha1/prompts.jsonl';
+    end
+    s = score_suite(suite_env, ans_env);
     fprintf('thai-script-guard/v1alpha1: %d/%d passed | clean=%.2f%% glued=%.2f%% think_glued=%.2f%% zh_req=%.2f%% entity=%.2f%% cot=%.2f%% err=%.2f%%\n', ...
             s.passed, s.total, s.natural_clean_pct, s.glued_en_th_pct, s.think_glued_en_th_pct, ...
             s.zh_request_pct, s.entity_copy_pct, s.cot_leak_pct, s.empty_or_error_pct);

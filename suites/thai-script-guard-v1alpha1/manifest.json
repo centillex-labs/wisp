@@ -1,0 +1,27 @@
+{
+  "profile": "thai-script-guard/v1alpha1",
+  "license": "MIT (100% clean-room original prompts)",
+  "suites": {
+    "minimal": {
+      "file": "prompts.jsonl",
+      "count": 22,
+      "sha256": "4a5c86b0597b93b033486253a1b0ec09d7a1b8b832b1f3cf250016c8b3057fcd"
+    },
+    "full": {
+      "file": "full_suite.jsonl",
+      "count": 500,
+      "sha256": "d3e4f7e70d375563e3a8bc159912c2d59a9caf289d043faae87ae4e18a8bdd58"
+    },
+    "think": {
+      "file": "think_suite.jsonl",
+      "count": 100,
+      "sha256": "026229653a2f0d8551b85cdbe6e5140a3eca4a6bd1d9dcede85abfbadccb06e1"
+    },
+    "fuzz": {
+      "file": "fuzz_suite.jsonl",
+      "count": 120,
+      "vectors": 8,
+      "sha256": "f593c05128f419d38c378de55f94ac36ffdc039165c4efcec3522d94c48ca92f"
+    }
+  }
+}

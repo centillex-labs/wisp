@@ -15,6 +15,7 @@ Welcome to the Wisp documentation — a language and static runtime for **Weight
 - [Hugging Face Integration](huggingface.md) — Downloading and caching checkpoints with pinned revisions and checksums.
 - [Certificate Mode Spec](certificate-spec.md) — Read-only `certificate.wisp` verification mode and the `thai-script-guard/v1alpha1` profile.
 - [Thai Evaluation Datasets](thai-datasets.md) — Curated catalog of Thai exams, instruction, reasoning, domain, safety, and script-leak benchmarks.
+- [Suite Verification Plan](suite-verification-plan.md) — 4 falsifiable proofs (mutant recall, `gram_svd` subspace/tail coverage, Good–Turing fuzz saturation, and 95% CI statistical power).
 
 ## 3. Observation Harness & Safety Guarantees
 - [Budgets](budgets.md) — Observation pass budgets and changed-weight limits.

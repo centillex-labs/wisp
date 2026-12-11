@@ -15,6 +15,7 @@
 - [Hugging Face Integration](huggingface.md)
 - [Certificate Mode Spec](certificate-spec.md)
 - [Thai Evaluation Datasets](thai-datasets.md)
+- [Suite Verification Plan](suite-verification-plan.md)
 
 # Harness & Runtimes
 - [Budgets](budgets.md)
