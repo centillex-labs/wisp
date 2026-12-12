@@ -3863,7 +3863,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "wisp-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde_json",
  "sha2",
@@ -3876,7 +3876,7 @@ dependencies = [
 
 [[package]]
 name = "wisp-llvm"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "libloading 0.8.9",
  "wisp-syntax",
@@ -3884,7 +3884,7 @@ dependencies = [
 
 [[package]]
 name = "wisp-python"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "indexmap",
  "rustpython-host_env",
@@ -3903,7 +3903,7 @@ dependencies = [
 
 [[package]]
 name = "wisp-runtime"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -3923,7 +3923,7 @@ dependencies = [
 
 [[package]]
 name = "wisp-syntax"
-version = "0.2.1"
+version = "0.3.0"
 
 [[package]]
 name = "wit-bindgen"
