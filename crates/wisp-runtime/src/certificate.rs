@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -249,9 +249,41 @@ fn collect_declared_edits(edits_val: &Value) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+/// Compares two raw byte ranges across two open files using constant streaming memory.
+/// Used to audit untouched GGUF tensors bit-for-bit without needing a float decoder
+/// (works for every GGML quantization type including IQ1_S / IQ2_S / IQ3_XXS / IQ3_S).
+fn raw_ranges_equal(
+    fb: &mut fs::File,
+    off_b: u64,
+    fm: &mut fs::File,
+    off_m: u64,
+    len: u64,
+    buf_b: &mut [u8],
+    buf_m: &mut [u8],
+) -> Result<bool, String> {
+    fb.seek(SeekFrom::Start(off_b))
+        .map_err(|e| format!("seek base tensor at {off_b}: {e}"))?;
+    fm.seek(SeekFrom::Start(off_m))
+        .map_err(|e| format!("seek model tensor at {off_m}: {e}"))?;
+    let mut rem = len;
+    while rem > 0 {
+        let take = (rem as usize).min(buf_b.len());
+        fb.read_exact(&mut buf_b[..take])
+            .map_err(|e| format!("read base tensor bytes: {e}"))?;
+        fm.read_exact(&mut buf_m[..take])
+            .map_err(|e| format!("read model tensor bytes: {e}"))?;
+        if buf_b[..take] != buf_m[..take] {
+            return Ok(false);
+        }
+        rem -= take as u64;
+    }
+    Ok(true)
+}
+
 /// Streams across base and certified model (GGUF or SafeTensors) to verify:
-/// 1. Every tensor NOT in `declared` is identical (`diff_frob == 0.0`).
-/// 2. Every tensor in `declared` exists and contains only finite weights (no NaN/Inf).
+/// 1. Every tensor NOT in `declared` is bit-for-bit identical (raw byte comparison for GGUF,
+///    works on all quant types including IQ2_S / IQ3_XXS / IQ3_S).
+/// 2. Every tensor in `declared` exists and (when decodable) contains only finite weights.
 fn audit_model_diff(
     base_path: &Path,
     model_path: &Path,
@@ -270,13 +302,35 @@ fn audit_model_diff(
     if is_gguf {
         let gb = Gguf::open(&base_s)?;
         let gm = Gguf::open(&model_s)?;
+        let mut fb = fs::File::open(base_path)
+            .map_err(|e| format!("{}: {e}", base_path.display()))?;
+        let mut fm = fs::File::open(model_path)
+            .map_err(|e| format!("{}: {e}", model_path.display()))?;
+        let mut buf_b = vec![0u8; 4 * 1024 * 1024];
+        let mut buf_m = vec![0u8; 4 * 1024 * 1024];
+
         let base_map: HashSet<&str> = gb.tensors.iter().map(|t| t.name.as_str()).collect();
+        let model_map: HashSet<&str> = gm.tensors.iter().map(|t| t.name.as_str()).collect();
+        let max_align = gb.alignment.max(gm.alignment);
+
+        for tb in &gb.tensors {
+            if !model_map.contains(tb.name.as_str()) && !declared.contains(&tb.name) {
+                undeclared.push(format!("{} (deleted)", tb.name));
+            }
+        }
+
         for tm in &gm.tensors {
             let is_decl = declared.contains(&tm.name);
             if is_decl {
-                let xm = gm.read(&tm.name)?;
-                if xm.data.par_iter().any(|x| !x.is_finite()) {
-                    nonfinite.push(tm.name.clone());
+                // Check NaN/Inf on declared edited tensors when Wisp can decode their type.
+                match gm.read(&tm.name) {
+                    Ok(xm) => {
+                        if xm.data.par_iter().any(|x| !x.is_finite()) {
+                            nonfinite.push(tm.name.clone());
+                        }
+                    }
+                    Err(e) if e.contains("which Wisp can copy but not decode") => {}
+                    Err(e) => return Err(e),
                 }
                 continue;
             }
@@ -289,14 +343,22 @@ fn audit_model_diff(
                 undeclared.push(format!("{} (shape/type changed)", tm.name));
                 continue;
             }
-            let xb = gb.read(&tm.name)?;
-            let xm = gm.read(&tm.name)?;
-            let changed = xb
-                .data
-                .par_iter()
-                .zip(xm.data.par_iter())
-                .any(|(&a, &b)| a.to_bits() != b.to_bits());
-            if changed {
+            let size_diff = tb.nbytes.abs_diff(tm.nbytes);
+            if size_diff >= max_align {
+                undeclared.push(format!("{} (byte size changed)", tm.name));
+                continue;
+            }
+            let cmp_len = tb.nbytes.min(tm.nbytes);
+            let equal = raw_ranges_equal(
+                &mut fb,
+                gb.data_start + tb.offset,
+                &mut fm,
+                gm.data_start + tm.offset,
+                cmp_len,
+                &mut buf_b,
+                &mut buf_m,
+            )?;
+            if !equal {
                 undeclared.push(tm.name.clone());
             }
         }
