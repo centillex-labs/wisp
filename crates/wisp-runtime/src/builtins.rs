@@ -106,6 +106,13 @@ pub const NAMES: &[&str] = &[
     "gguf_read",
     "gguf_rewrite",
     "gguf_write",
+    // NInfer v3 (.ninfer) containers
+    "ninfer_info",
+    "ninfer_names",
+    "ninfer_read",
+    "ninfer_resource",
+    "ninfer_tokens",
+    "ninfer_rewrite",
     // forensics, vocab/Unicode, solvers, and I/O
     "tok_decode_vocab",
     "utf8_codepoints",
@@ -822,6 +829,7 @@ pub fn call(
             "wsave"
                 | "gguf_rewrite"
                 | "gguf_write"
+                | "ninfer_rewrite"
                 | "safetensors_write"
                 | "json_write"
                 | "jsonl_write"
@@ -1496,6 +1504,7 @@ pub fn call(
         }
         // ------------------------------------------------ networks
         n if crate::gguf::NAMES.contains(&n) => crate::gguf::call(it, name, a, span),
+        n if crate::ninfer::NAMES.contains(&n) => crate::ninfer::call(it, name, a, span),
         n if crate::forensics::NAMES.contains(&n) => {
             crate::forensics::call(it, name, a, span, nargout)
         }

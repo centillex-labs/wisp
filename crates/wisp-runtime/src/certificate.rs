@@ -7,6 +7,7 @@
 //! `test_*(ctx)` verifiers with `ctx.cert` bound.
 
 use crate::gguf::Gguf;
+use crate::ninfer::NinferArtifact;
 use crate::testing::{self, TestMethod};
 use crate::value::{FuncVal, Value};
 use crate::weight_study::{read_st_tensor, resolve_safetensors_map};
@@ -295,11 +296,85 @@ fn audit_model_diff(
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("gguf"));
+    let is_ninfer = model_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("ninfer"));
 
     let mut undeclared = Vec::new();
     let mut nonfinite = Vec::new();
 
-    if is_gguf {
+    if is_ninfer {
+        let nb = NinferArtifact::open(base_path)?;
+        let nm = NinferArtifact::open(model_path)?;
+        let mut fb = fs::File::open(base_path)
+            .map_err(|e| format!("{}: {e}", base_path.display()))?;
+        let mut fm = fs::File::open(model_path)
+            .map_err(|e| format!("{}: {e}", model_path.display()))?;
+        let mut buf_b = vec![0u8; 4 * 1024 * 1024];
+        let mut buf_m = vec![0u8; 4 * 1024 * 1024];
+
+        // Resolve declared names (binding name or object id) to physical object IDs
+        let mut declared_ids: HashSet<String> = HashSet::new();
+        for name in declared {
+            declared_ids.insert(name.clone());
+            if let Ok(obj) = nm.resolve(name) {
+                declared_ids.insert(obj.id.clone());
+            }
+        }
+
+        for ob in &nb.objects {
+            if !nm.by_id.contains_key(&ob.id) && !declared_ids.contains(&ob.id) {
+                undeclared.push(format!("{} (deleted)", ob.id));
+            }
+        }
+
+        for om in &nm.objects {
+            if declared_ids.contains(&om.id) {
+                if om.kind == "tensor" {
+                    match nm.read_tensor(&om.id) {
+                        Ok(xm) => {
+                            if xm.data.par_iter().any(|x| !x.is_finite()) {
+                                nonfinite.push(om.id.clone());
+                            }
+                        }
+                        Err(e) if e.contains("but not decoding in Wisp") => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+                continue;
+            }
+            let Some(&b_idx) = nb.by_id.get(&om.id) else {
+                undeclared.push(format!("{} (added)", om.id));
+                continue;
+            };
+            let ob = &nb.objects[b_idx];
+            if ob.shape != om.shape || ob.format != om.format || ob.bytes != om.bytes {
+                undeclared.push(format!("{} (shape/format/size changed)", om.id));
+                continue;
+            }
+            if nb.files.len() == 1 && nm.files.len() == 1 {
+                let equal = raw_ranges_equal(
+                    &mut fb,
+                    nb.payload_offset + ob.offset,
+                    &mut fm,
+                    nm.payload_offset + om.offset,
+                    ob.bytes,
+                    &mut buf_b,
+                    &mut buf_m,
+                )?;
+                if !equal {
+                    undeclared.push(om.id.clone());
+                }
+            } else {
+                let rb = nb.read_range(ob.offset, ob.bytes)?;
+                let rm = nm.read_range(om.offset, om.bytes)?;
+                if rb != rm {
+                    undeclared.push(om.id.clone());
+                }
+            }
+        }
+    } else if is_gguf {
         let gb = Gguf::open(&base_s)?;
         let gm = Gguf::open(&model_s)?;
         let mut fb = fs::File::open(base_path)

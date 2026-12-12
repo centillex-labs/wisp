@@ -14,6 +14,7 @@ pub mod index;
 pub mod interp;
 pub mod io;
 pub mod net;
+pub mod ninfer;
 pub mod observations;
 pub mod ocr;
 pub mod strutil;
