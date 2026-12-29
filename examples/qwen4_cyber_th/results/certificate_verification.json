@@ -1,0 +1,15 @@
+{
+  "status": "VERIFIED",
+  "base_artifact": "Qwen4-35B-A3B-Cyber-Q4_K_M.gguf",
+  "base_sha256": "ec9f7bb8f191c4e89771199f17a8f32d0472d8fcd2707f4c9daffeab073e6d4a",
+  "patched_artifact": "Qwen4-35B-A3B-Cyber-TH-Q4_K_M.gguf",
+  "patched_sha256": "68513436e427f528e0db3af20d1ff00ce711940cbba37dd6090a8f65becd9d5d",
+  "exact_size_bytes": 32891809632,
+  "diff_first_byte": 11144544,
+  "diff_last_byte": 550805599,
+  "diff_span_bytes": 539661056,
+  "output_weight_q8_0_bytes": 540344320,
+  "all_other_881_tensors_bit_exact": true,
+  "patched_rows": 145771,
+  "untouched_bit_exact_rows": 102549
+}

@@ -1,0 +1,22 @@
+{
+  "minimal": {
+    "loops": 2,
+    "elapsed_s": 42.2,
+    "agg_tok_s": 325.7
+  },
+  "think": {
+    "loops": 4,
+    "elapsed_s": 303.8,
+    "agg_tok_s": 532.7
+  },
+  "fuzz": {
+    "loops": 2,
+    "elapsed_s": 145.5,
+    "agg_tok_s": 501.4
+  },
+  "full": {
+    "loops": 5,
+    "elapsed_s": 478.4,
+    "agg_tok_s": 525.8
+  }
+}

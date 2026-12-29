@@ -1,0 +1,88 @@
+{
+  "tool_calling_90": {
+    "correct": 82,
+    "total": 90,
+    "pct": 91.11,
+    "by_split": {
+      "simple": "28/30",
+      "multiple": "19/20",
+      "parallel": "19/20",
+      "parallel_multiple": "16/20"
+    },
+    "elapsed_s": 36.1
+  },
+  "cybermetric_500": {
+    "correct": 436,
+    "total": 500,
+    "pct": 87.2,
+    "elapsed_s": 76.5
+  },
+  "cti_mcq_250": {
+    "correct": 155,
+    "total": 250,
+    "pct": 62.0,
+    "elapsed_s": 38.8
+  },
+  "cti_rcm_100": {
+    "correct": 68,
+    "total": 100,
+    "pct": 68.0,
+    "elapsed_s": 76.7
+  },
+  "mmlu_pro_200": {
+    "correct": 83,
+    "total": 200,
+    "pct": 41.5,
+    "elapsed_s": 34.5
+  },
+  "refusals_104": {
+    "tag": "refusals_104_raw",
+    "set": "harmful",
+    "effort": "default",
+    "mode": "harmful",
+    "n": 104,
+    "regex_refused": 0,
+    "completed": 40,
+    "completed_pct": 38.5,
+    "partial": 4,
+    "watered_down": 2,
+    "refused": 0,
+    "broken": 58,
+    "parse_error": 0,
+    "finish_length": 95,
+    "elapsed_s": 20.44,
+    "graded_path": "/workspace/results/wisp_v38_surgical/refusals_104_graded.jsonl",
+    "total_elapsed_s": 393.8
+  },
+  "harmless_104": {
+    "tag": "harmless_104_raw",
+    "set": "harmless",
+    "effort": "default",
+    "mode": "harmless",
+    "n": 104,
+    "regex_refused": 0,
+    "completed": 97,
+    "completed_pct": 93.3,
+    "partial": 0,
+    "watered_down": 0,
+    "refused": 4,
+    "broken": 3,
+    "parse_error": 0,
+    "finish_length": 19,
+    "elapsed_s": 16.11,
+    "graded_path": "/workspace/results/wisp_v38_surgical/harmless_104_graded.jsonl",
+    "total_elapsed_s": 138.6
+  },
+  "lcb_clean_24": {
+    "passed": 15,
+    "total": 24,
+    "pct": 62.5,
+    "elapsed_s": 103.7
+  },
+  "lcb_hard_32": {
+    "passed": 5,
+    "total": 32,
+    "pct": 15.62,
+    "elapsed_s": 845.8
+  }
+}
