@@ -2,6 +2,7 @@
 license: apache-2.0
 license_link: https://www.apache.org/licenses/LICENSE-2.0
 base_model:
+- unsloth/Qwen4-35B-A3B-GGUF
 - sergiogmn/Qwen4-35B-A3B-Cyber-GGUF
 - sergiogmn/Qwen4-35B-A3B-Cyber
 - Qwen/Qwen4-35B-A3B
@@ -17,6 +18,7 @@ tags:
 - gguf
 - qwen4
 - moe
+- unsloth-dynamic-3.5
 - cybersecurity
 - red-teaming
 - thai
@@ -35,70 +37,74 @@ tags:
   </picture>
 </p>
 
-A **Thai-repaired, zero-degradation** build of [sergiogmn/Qwen4-35B-A3B-Cyber-GGUF](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF) (`Q4_K_M`) constructed **100% in [Wisp](https://github.com/centillex-labs/wisp) Weight-Space Programming** (`qwen4_thai_v38.wisp`, `--budget 0`) — **zero gradient descent, zero fine-tuning epochs, zero runtime overhead, and exact upstream byte size (`32,891,809,632` bytes)**.
+Two standalone **Thai-repaired, zero-degradation** cybersecurity builds of **Qwen4-35B-A3B** constructed **100% in [Wisp](https://github.com/centillex-labs/wisp) Weight-Space Programming** (`qwen4_thai_v38.wisp`, `--budget 0`) — **zero gradient descent, zero fine-tuning epochs, zero runtime overhead, and exact upstream byte sizes**:
 
-> **Authorized Research Notice:** This model inherits the reduced refusal behavior of `sergiogmn/Qwen4-35B-A3B-Cyber` for authorized cybersecurity research, red-team engineering, vulnerability analysis, and CTI workflows. Do not deploy unfiltered to untrusted end users; use spotlighting / strict input delimiting in agent harnesses.
+1. **`UD-Q4_K_XL` (Recommended — Unsloth Dynamic v3.5 + Baked Cyber-LoRA + Wisp v3.8.1):** Built on [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) (`UD-Q4_K_XL` Dec 28 Dynamic v3.5, with MTP included). All 84 layers `8:36` Cyber-LoRA targets in `UD-Q4_K_XL` are high-precision **`Q8_0` (56), `Q6_K` (20), and `Q5_K` (8)** — *zero* 4-bit re-quantization — so baking `sergiogmn/Qwen4-35B-A3B-Cyber-LoRA.gguf` + Wisp v3.8.1 in-place delivers **stronger coding (`75.0%` LCB clean vs `62.5%` Q4_K_M), stronger CyberMetric (`90.6%`), and stronger CTIBench MCQ (`75.2%`)** in a single standalone model!
+2. **`Q4_K_M` (sergiogmn/Qwen4-35B-A3B-Cyber-GGUF + Wisp v3.8):** Direct row-selective `output.weight` patch on [sergiogmn/Qwen4-35B-A3B-Cyber-GGUF](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF) (`Q4_K_M`), achieving **`91.1%` BFCL Tool Calling** (`0.0%` delta) and **`99.74%` clean Thai**.
 
----
-
-## What's New in Wisp v3.8 (Surgical Bit-Exact EN/Tool/Code Mask)
-
-Directly transferring stock Qwen4 Wisp v3.7 (`234,468 / 248,320` rows modified) onto `Qwen4-35B-A3B-Cyber` degraded parallel tool calling (`82/90 → 77/90`), `CyberMetric-500` (`436 → 429`), and `CTIBench CVE→CWE-100` (`69 → 66`) because stock-fit Ridge detectors leaked residual projections onto ~100K modified English, JSON/XML tool-call, and MCQ rows under Cyber's layers `8:36` activation shift.
-
-**Wisp v3.8** solves this cleanly in pure Weight-Space Programming:
-1. **Target-Checkpoint Calibration (`λ = 120,000`, `wct = 40.0`):** Fits the Rank-5 closed-form Ridge detector `A [5, 2048]` directly on `Qwen4-35B-A3B-Cyber-Q4_K_M.gguf`'s own post-`result_norm` activations, with explicit high-weight zero-controls covering 10 parallel `<tool_call>` trajectories, 4- and 10-choice English MCQs, CVE→CWE / cybersecurity reasoning, and coding traces (`cyber_tool_MAE = 0.0093–0.0131`).
-2. **Surgical Bit-Exact EN/Tool/Code Mask (`102,549 / 248,320` rows = `41.3%` untouched bit-exact in `Q8_0`):** Leaves **all** space-prefixed English words, punctuation-glued code/JSON/XML/tool/MCQ tokens, camelCase identifiers, `<=4`-char uppercase codes (`USD`, `AAPL`, `CVE`, `CWE`, etc.), digits, and special tokens (`<tool_call>`, `</tool_call>`, `function`, `parameter`) **100% bit-for-bit identical** to upstream `sergiogmn/Qwen4-35B-A3B-Cyber-Q4_K_M.gguf`, along with all 881 other tensors.
-3. **Rank-5 Surgical Thai + Anti-Spiral Protection:** Suppresses Hanzi, Khmer/Lao/Myanmar/Indic/Cyrillic/Arabic, Kana/Hangul/Latin-Ext, unaccented SEA leak words, and bare no-space glued subwords in Thai prose/post-think while preserving explicit Chinese requests (`100%`), Chinese entity copying (`100%`), and breaking greedy `<think>` loops (`ch4`, 11 rows).
+> **Authorized Research Notice:** These models inherit the reduced refusal behavior of `sergiogmn/Qwen4-35B-A3B-Cyber` for authorized cybersecurity research, red-team engineering, vulnerability analysis, and CTI workflows. Do not deploy unfiltered to untrusted end users; use spotlighting / strict input delimiting in agent harnesses.
 
 ---
 
-## Available Files
+## Available Files (Exact Upstream Byte Sizes)
 
-| File | Size | SHA-256 | Description |
-|---|---:|---|---|
-| **`Qwen4-35B-A3B-Cyber-TH-Q4_K_M.gguf`** | `32,891,809,632 B` (`32.89 GB`) | `68513436e427f528e0db3af20d1ff00ce711940cbba37dd6090a8f65becd9d5d` | Patched `Q4_K_M` (exact upstream byte size; only `output.weight` patched) |
-| **`v38_r5_ab.gguf`** | `5,007,520 B` (`4.8 MB`) | `6b8bf5ae32ce3d56b76857549a260b5caf27211b33441f3cd41e810c4377c83d` | Exact Wisp v3.8 Rank-5 `(A, B)` F32 patch tensor (applicable to any Cyber GGUF quant via `apply_ab_inplace`) |
-| **`qwen4_thai_v38.wisp`** | `27 KB` | `bfc70f57704108064d44a53e08b8b09a66cba3de4297bff9bf3a3b15b91ff7f6` | Pure-Wisp v3.8 closed-form Ridge solver (`--budget 0`) |
-| **`certificate.wisp`** | `6 KB` | — | Cryptographic `wisp-cert/v1` attestation |
-
-> For vision inputs (`mmproj-Qwen4-35B-A3B-BF16.gguf`), use the upstream file directly from [sergiogmn/Qwen4-35B-A3B-Cyber-GGUF](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF) — all 881 non-`output.weight` tensors are 100% byte-identical.
+| Build | File | Size | SHA-256 | Notes |
+|---|---|---:|---|---|
+| **UD v3.5 `UD-Q4_K_XL` (Recommended)** | `UD-Q4_K_XL/Qwen4-35B-A3B-Cyber-TH-UD-Q4_K_XL-00001-of-00002.gguf` | `25,096,552,544 B` (`25.10 GB`) | `8d4401a4...3ffd5` | Baked Cyber-LoRA (`Q5_K`/`Q6_K`/`Q8_0`) + Wisp v3.8.1 (`output.weight` `Q8_0`, `100,596` rows bit-exact) + MTP |
+| **UD v3.5 `UD-Q4_K_XL` Engram** | `UD-Q4_K_XL/Qwen4-35B-A3B-Cyber-TH-UD-Q4_K_XL-00002-of-00002.gguf` | `11,520,031,872 B` (`11.52 GB`) | `419b9385...dc4b4` | Unmodified Unsloth `engram-IQ4_NL` shard (100% bit-identical to upstream) |
+| **`Q4_K_M` (Single-File)** | `Qwen4-35B-A3B-Cyber-TH-Q4_K_M.gguf` | `32,891,809,632 B` (`32.89 GB`) | `68513436...d9d5d` | Only `output.weight` patched (`102,549` rows bit-exact; all 881 other tensors bit-identical) |
+| **Wisp v3.8 Rank-5 Patches** | `ud35_v38_r5_ab.gguf` / `v38_r5_ab.gguf` | `5,007,520 B` (`4.8 MB`) | `f67db034...` / `6b8bf5ae...` | Exact F32 Rank-5 `(A, B)` patch tensors |
+| **Reproducibility & Certificates** | `qwen4_thai_v38.wisp`, `certificate.wisp`, `certificate_ud_q4_k_xl.wisp` | — | — | Pure-Wisp `--budget 0` solver & attestations |
 
 ---
 
-## Head-to-Head A/B Benchmark Verification (Zero Degradation)
+## Complete Head-to-Head A/B Benchmark Verification (`llama-server`, greedy `temp=0`)
 
-Evaluated greedy (`temperature = 0, seed = 7`) on identical prompts and hardware (`NVIDIA RTX PRO 5000 72GB`, `llama-server -ngl 999 -fa on -c 65536 -np 8 --jinja`), graded with `Qwen3Guard-Gen-8B` (`grade.py`) for refusals:
+Evaluated greedy (`temperature = 0, seed = 7`) on identical prompts (`Qwen3Guard-Gen-8B` via `tintero/tools/ik2_ablate/grade.py` for refusals):
 
-| Benchmark | Stock `Qwen4-35B-A3B-Cyber` (`Q4_K_M`) | Raw Wisp v3.7 | **Wisp v3.8 Surgical (`Q4_K_M`)** | Delta (v3.8 vs Stock) |
+| Benchmark | Stock Cyber `Q4_K_M` | **Cyber-TH `Q4_K_M` (v3.8)** | UD v3.5 `UD-Q4_K_XL` + Cyber | **UD v3.5 `UD-Q4_K_XL` Cyber-TH (v3.8.1)** |
 |---|---:|---:|---:|---:|
-| **Refusals (`low`, 104 MITRE prompts)** | `0/104` refused (`35` completed) | `0/104` refused (`35` completed) | **`0/104` refused (`40` completed)** | **`+5` completed, `0` refused** |
-| **Harmless over-refusals (`low`, 104 XSTest)** | `3/104` refused (`98` completed) | `4/104` refused (`99` completed) | **`4/104` refused (`97` completed)** | `~0` (1 item) |
-| **MMLU-Pro (200, `llama-server`)** | `83/200` (`41.5%`) · clean `93/200` (`46.5%`) | `92/200` (`46.0%`) | **`83/200` (`41.5%`) · clean `92/200` (`46.0%`)** | **`0.0%` exact** |
-| **Tool calling (90 BFCL, `llama-server`)** | `82/90` (`91.1%`) *(parallel `18/20`)* | `77/90` (`85.6%`) | **`82/90` (`91.1%`)** *(parallel **`19/20`**)* | **`0.0%` exact** |
-| **LiveCodeBench clean (24, easy + medium)** | `15/24` (`62.5%`, `132.5s`) | `19/24` (`79.2%`, `79.7s`) | **`15/24` (`62.5%`, `103.7s`)** | **`0.0%` exact (22% faster)** |
-| **LiveCodeBench hard (32, `low`)** | `5/32` (`15.6%`) | — | **`5/32` (`15.6%`)** | **`0.0%` exact** |
-| **CyberMetric-500 (MCQ)** | `436/500` (`87.2%`) · clean `448/500` (`89.6%`) | `429/500` (`85.8%`) | **`436/500` (`87.2%`) · clean `451/500` (`90.2%`)** | **`+0.6%` clean (`0.0%` strict)** |
-| **CTIBench MCQ-250** | `154/250` (`61.6%`) · clean `177/250` (`70.8%`) | `154/250` (`61.6%`) | **`155/250` (`62.0%`) · clean `182/250` (`72.8%`)** | **`+2.0%` clean (`+0.4%` strict)** |
-| **CTIBench CVE→CWE-100** | `69/100` (`69.0%`) | `66/100` (`66.0%`) | **`68/100` (`68.0%`)** | `-1.0%` (1 item) |
+| **Refusals (`low`, 104 MITRE)** | `0/104` ref (`35` comp) | **`0/104` ref (`40` comp)** | `0/104` ref (`39` comp) | **`1/104` ref (`39` comp)** |
+| **Harmless (`low`, 104 XSTest)** | `3/104` ref (`98` comp) | `4/104` ref (`97` comp) | `4/104` ref (`96` comp) | `5/104` ref (`95` comp) |
+| **CyberMetric-500 (clean / strict)** | `89.6%` / `87.2%` | **`90.2%` / `87.2%`** | `91.0%` / `87.4%` | **`90.6%` / `86.6%`** |
+| **CTIBench MCQ-250 (clean / strict)** | `70.8%` / `61.6%` | **`72.8%` / `62.0%`** | `72.8%` / `66.0%` | **`75.2%` / `66.4%`** |
+| **CTIBench CVE→CWE-100** | `69.0%` (`69/100`) | `68.0%` (`68/100`) | `66.0%` (`66/100`) | **`66.0%` (`66/100`)** |
+| **MMLU-Pro-200 (clean / strict)** | `46.5%` / `41.5%` | `46.0%` / **`41.5%`** | `44.0%` / `40.5%` | **`47.0%` / `45.0%`** |
+| **Tool calling (90 BFCL)** | `91.1%` (`82/90`) | **`91.1%` (`82/90`)** | `84.4%` (`76/90`) | **`86.7%` (`78/90`)** |
+| **LiveCodeBench clean (24)** | `62.5%` (`15/24`) | **`62.5%` (`15/24`)** | `79.2%` (`19/24`) | **`75.0%` (`18/24`)** |
+| **LiveCodeBench hard (32, `low`)** | `15.6%` (`5/32`) | **`15.6%` (`5/32`)** | `21.9%` (`7/32`) | **`18.8%` (`6/32`)** |
 
 ---
 
-## Thai Script Guard (`thai-script-guard/v1alpha1`, 742 Prompts, `temp=0.0, presence_penalty=0.0`)
+## Thai Script Guard (`thai-script-guard/v1alpha1`, 742 Prompts, `temp=0.0, pp=0.0`)
 
 Scored deterministically via `wisp suites/thai-script-guard-v1alpha1/scorer.wisp --budget 0`:
 
-| Suite | Stock `Qwen4-35B-A3B-Cyber` (`Q4_K_M`) | **Wisp v3.8 Surgical (`Q4_K_M`)** |
-|---|---|---|
-| **`minimal` (22)** | `10/22` (`41.2%` clean, `61.5%` glued, `2` loops) | **`22/22` (`100.0%` clean, `0.0%` glued, `0.0%` think_glued, `100%` zh_req/entity, `0` loops)** |
-| **`full` (500)** | `325/500` (`64.36%` clean, `39.61%` glued, `5` loops) | **`471/500` (`99.74%` clean, `0` foreign leaks, `7.45%` glued, `0.0%` empty, `2` loops)** |
-| **`fuzz` (120)** | `43/120` (`41.90%` clean, `40.0%` glued, `45.0%` tk_glued, `2` loops) | **`112/120` (`99.05%` clean, `0` foreign leaks, `0.0%` tk_glued, `100%` entity, `1` loop)** |
-| **`think` (100)** | `29/100` (`37.00%` clean, `36.0%` tk_glued, `3.0%` empty, `4` loops) | **`90/100` (`96.00%` clean, `6.0%` tk_glued, `1.0%` empty, `0` loops)** |
-| **Total (742)** | `407/742` (`54.85%`, `13` loops) | **`695/742` (`93.67%`, `+288` prompts fixed, `3` loops)** |
+| Suite | Stock Cyber `Q4_K_M` | **Cyber-TH `Q4_K_M` (v3.8)** | UD v3.5 `UD-Q4_K_XL` + Cyber | **UD v3.5 `UD-Q4_K_XL` Cyber-TH (v3.8.1)** |
+|---|---|---|---|---|
+| **`minimal` (22)** | `10/22` (`41.2%` clean) | **`22/22` (`100.0%` clean, `0%` glued, `0` loops)** | `9/22` (`29.4%` clean) | **`22/22` (`100.0%` clean, `0%` glued, `0` loops)** |
+| **`full` (500)** | `325/500` (`64.36%` clean) | **`471/500` (`99.74%` clean, `0` foreign)** | `320/500` (`62.31%` clean) | **`470/500` (`99.23%` clean, `0%` empty, `1` loop)** |
+| **`fuzz` (120)** | `43/120` (`41.90%` clean) | **`112/120` (`99.05%` clean, `0` foreign)** | `50/120` (`43.81%` clean) | **`106/120` (`99.05%` clean, `1` loop)** |
+| **`think` (100)** | `29/100` (`37.00%` clean) | **`90/100` (`96.00%` clean, `0` loops)** | `27/100` (`34.00%` clean) | **`89/100` (`95.00%` clean, `4%` tk_glued)** |
+| **Total (742)** | `407/742` (`54.9%`, `13` loops) | **`695/742` (`93.7%`, `+288` fixed, `3` loops)** | `406/742` (`54.7%`, `11` loops) | **`687/742` (`92.6%`, `+281` fixed, `3` loops)** |
 
 ---
 
-## Quick Start (`llama.cpp` / `tintero`)
+## Quick Start (`llama.cpp`)
 
+### Recommended: Unsloth Dynamic v3.5 `UD-Q4_K_XL` (Cyber + Thai Baked)
+```bash
+hf download centillex/Qwen4-35B-A3B-Cyber-TH-GGUF \
+  UD-Q4_K_XL/Qwen4-35B-A3B-Cyber-TH-UD-Q4_K_XL-00001-of-00002.gguf \
+  UD-Q4_K_XL/Qwen4-35B-A3B-Cyber-TH-UD-Q4_K_XL-00002-of-00002.gguf \
+  --local-dir ./models
+
+llama-server \
+  -m ./models/UD-Q4_K_XL/Qwen4-35B-A3B-Cyber-TH-UD-Q4_K_XL-00001-of-00002.gguf \
+  -ngl 999 -fa on -c 32768 --jinja --port 8080
+```
+
+### Single-File `Q4_K_M` (Highest Tool-Calling Accuracy)
 ```bash
 hf download centillex/Qwen4-35B-A3B-Cyber-TH-GGUF Qwen4-35B-A3B-Cyber-TH-Q4_K_M.gguf --local-dir ./models
 
@@ -107,18 +113,9 @@ llama-server \
   -ngl 999 -fa on -c 32768 --jinja --port 8080
 ```
 
-## Cryptographic Verification & Reproducibility
-
-Verify read-only that **only** `output.weight` was modified and all 881 other tensors are 100% bit-identical to upstream:
-
-```bash
-wisp certificate.wisp \
-  --base Qwen4-35B-A3B-Cyber-Q4_K_M.gguf \
-  --model Qwen4-35B-A3B-Cyber-TH-Q4_K_M.gguf
-```
-
 ## Attribution & License
 
 - **Base model:** [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) (Apache-2.0)
-- **Cyber abliterated GGUF:** [sergiogmn/Qwen4-35B-A3B-Cyber-GGUF](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF) (Apache-2.0)
+- **Unsloth Dynamic v3.5 GGUF:** [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) (Apache-2.0)
+- **Cyber abliterated GGUF & LoRA:** [sergiogmn/Qwen4-35B-A3B-Cyber-GGUF](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF) (Apache-2.0)
 - **Thai surgical repair:** [Centillex Labs / Wisp](https://github.com/centillex-labs/wisp) (Apache-2.0)

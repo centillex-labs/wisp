@@ -1,0 +1,12 @@
+{
+  "profile": "thai-script-guard/v1alpha1",
+  "total": 22.0,
+  "passed": 22.0,
+  "natural_clean_pct": 100.0,
+  "glued_en_th_pct": 0.0,
+  "think_glued_en_th_pct": 0.0,
+  "zh_request_pct": 100.0,
+  "entity_copy_pct": 100.0,
+  "cot_leak_pct": 0.0,
+  "empty_or_error_pct": 0.0
+}

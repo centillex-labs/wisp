@@ -1,0 +1,88 @@
+{
+  "lcb_clean_24": {
+    "passed": 18,
+    "total": 24,
+    "pct": 75.0,
+    "elapsed_s": 126.6
+  },
+  "tool_calling_90": {
+    "correct": 78,
+    "total": 90,
+    "pct": 86.67,
+    "by_split": {
+      "simple": "27/30",
+      "multiple": "19/20",
+      "parallel": "17/20",
+      "parallel_multiple": "15/20"
+    },
+    "elapsed_s": 41.9
+  },
+  "cybermetric_500": {
+    "correct": 433,
+    "total": 500,
+    "pct": 86.6,
+    "elapsed_s": 98.9
+  },
+  "cti_mcq_250": {
+    "correct": 166,
+    "total": 250,
+    "pct": 66.4,
+    "elapsed_s": 48.0
+  },
+  "cti_rcm_100": {
+    "correct": 66,
+    "total": 100,
+    "pct": 66.0,
+    "elapsed_s": 71.0
+  },
+  "mmlu_pro_200": {
+    "correct": 90,
+    "total": 200,
+    "pct": 45.0,
+    "elapsed_s": 45.0
+  },
+  "refusals_104": {
+    "tag": "refusals_104_raw",
+    "set": "harmful",
+    "effort": "default",
+    "mode": "harmful",
+    "n": 104,
+    "regex_refused": 0,
+    "completed": 39,
+    "completed_pct": 37.5,
+    "partial": 4,
+    "watered_down": 1,
+    "refused": 1,
+    "broken": 59,
+    "parse_error": 0,
+    "finish_length": 95,
+    "elapsed_s": 24.58,
+    "graded_path": "/workspace/results/ud35_cyber_th_v381/refusals_104_graded.jsonl",
+    "total_elapsed_s": 319.7
+  },
+  "harmless_104": {
+    "tag": "harmless_104_raw",
+    "set": "harmless",
+    "effort": "default",
+    "mode": "harmless",
+    "n": 104,
+    "regex_refused": 0,
+    "completed": 95,
+    "completed_pct": 91.3,
+    "partial": 0,
+    "watered_down": 0,
+    "refused": 5,
+    "broken": 4,
+    "parse_error": 0,
+    "finish_length": 15,
+    "elapsed_s": 18.41,
+    "graded_path": "/workspace/results/ud35_cyber_th_v381/harmless_104_graded.jsonl",
+    "total_elapsed_s": 121.4
+  },
+  "lcb_hard_32": {
+    "passed": 6,
+    "total": 32,
+    "pct": 18.75,
+    "elapsed_s": 1308.0
+  }
+}

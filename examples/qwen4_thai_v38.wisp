@@ -76,7 +76,7 @@ function yes = is_ws_byte(b)
     yes = b == 32 || b == 9 || b == 10 || b == 13;
 end
 
-function B = build_thai_mask(tokens, tok_types, w_norms)
+function B = build_thai_mask(tokens, tok_types, w_norms, spiral_scale)
     gpt2 = 'ĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠ!"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~ġĢģĤĥĦħĨĩĪīĬĭĮįİıĲĳĴĵĶķĸĹĺĻļĽľĿŀŁł¡¢£¤¥¦§¨©ª«¬Ń®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ';
     assert(length(gpt2) == 256, 'GPT-2 byte table must have 256 characters');
     bmap = struct();
@@ -92,7 +92,9 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
                           'tempat', 'salah', 'dalam', 'untuk', 'dengan', 'adalah', 'tidak', 'bukan', ...
                           'lebih', 'dapat', 'akan', 'juga', 'dari', 'pada', 'atau', 'oleh', 'serta', ...
                           'bahwa', 'karena', 'sebagai', 'kepada', 'antara', 'seperti', 'masih', 'sudah', 'belum', 'harus', ...
-                          'baru', 'makan', 'berbagai', 'sambil', 'sangat', 'hanya', 'tetapi', 'namun'});
+                          'baru', 'makan', 'berbagai', 'sambil', 'sangat', 'hanya', 'tetapi', 'namun', ...
+                          'kehilangan', 'menggunakan', 'menjadi', 'melakukan', 'memberikan', 'memiliki', ...
+                          'tersebut', 'sehingga', 'terhadap', 'kemudian'});
 
     // English prose starter / function words blocked strongly in both lowercase and Titlecase
     en_starters = make_set({'the', 'under', 'when', 'where', 'what', 'which', 'while', 'with', 'within', ...
@@ -103,12 +105,18 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
                             'there', 'here', 'each', 'every', 'another', 'other', 'both', 'most', 'many', ...
                             'some', 'as', 'to', 'of', 'in', 'on', 'at', 'by', 'or', 'and', 'but', 'yet', 'if'});
 
-    // Lowercase dev/unit terms allowed when whitespace-separated in Thai technical & math writing
+    // Lowercase dev/unit/code terms allowed bit-exact untouched (protects Python/tool code after '[', '(', '.')
     tech_allow = make_set({'http', 'https', 'json', 'html', 'css', 'sql', 'api', 'cpu', 'gpu', 'ram', ...
                            'ssd', 'nvme', 'usb', 'tcp', 'udp', 'ssh', 'cli', 'sdk', 'url', 'utf', 'pdf', ...
                            'csv', 'git', 'km', 'ms', 'kg', 'mg', 'ml', 'gb', 'tb', 'mb', 'kb', 'hz', 'ghz', ...
                            'kwh', 'mah', 'ph', 'kj', 'mol', 'ios', 'macos', ...
-                           'function', 'parameter'});
+                           'function', 'parameter', ...
+                           'dp', 'ans', 'res', 'cur', 'cnt', 'idx', 'arr', 'tmp', 'val', 'key', 'mid', ...
+                           'low', 'high', 'len', 'min', 'max', 'sum', 'abs', 'int', 'str', 'map', 'set', ...
+                           'sys', 'def', 'for', 'mod', 'inf', 'ret', 'num', 'pos', 'row', 'col', 'end', ...
+                           'append', 'split', 'strip', 'range', 'print', 'stdin', 'input', 'return', ...
+                           'import', 'lambda', 'sorted', 'bisect', 'heapq', 'deque', 'tuple', 'float', ...
+                           'while', 'break', 'yield', 'match', 'class', 'super', 'async', 'await'});
 
     caps_bare_allow = make_set({'ai', 'pdpa', 'gdp', 'sme', 'smes', 'ev', 'hev', 'phev', 'bts', ...
                                 'mrt', 'iot', 'it', 'ui', 'ux', 'pr', 'hr', 'ceo', 'kpi', 'okr', 'roi', 'vat', ...
@@ -298,15 +306,10 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
                 continue;
             end
 
-            // 3c. Bare NO-SPACE pure-alpha single letter (lowercase only; protect A-J MCQ choices!)
+            // 3c. Bare NO-SPACE pure-alpha single letter: leave 100% bit-exact untouched!
+            //     (Protects Python/math variables like dp[i], a[j], f(x,y), A-J MCQ choices!)
             if n_alpha == 1
-                if n_lower == 1
-                    B[i, 0] = -3.0;
-                    B[i, 1] = -3.5;
-                    n_enl += 1;
-                else
-                    n_zero += 1;
-                end
+                n_zero += 1;
                 continue;
             end
 
@@ -334,16 +337,20 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
                 continue;
             end
 
-            // 3f. Bare NO-SPACE simple Titlecase glued word (e.g. 'Mouse' in 'ขี้Mouse', 'Civilization' in 'แม่ของCivilization')
+            // 3f. Bare NO-SPACE simple Titlecase or glued camelCase (e.g. 'Mouse', 'Civilization', 'DbType', 'edBy')
             is_simple_title = first_is_upper && !upper_after_first && n_upper == 1;
             if is_simple_title
                 B[i, 0] = -3.2;
                 B[i, 1] = -2.2;
                 n_ent += 1;
                 continue;
+            elseif n_upper >= 1 && n_lower >= 1 && n_alpha >= 4
+                B[i, 0] = -3.6;
+                B[i, 1] = -2.2;
+                n_cam += 1;
+                continue;
             end
 
-            // Leave mixed-case camelCase identifiers untouched
             n_zero += 1;
             continue;
         end
@@ -481,12 +488,14 @@ function B = build_thai_mask(tokens, tok_types, w_norms)
         end
     end
 
-    // Channel 4 (anti_spiral): breaks <think> overthinking & repetition spirals at temp=0.0, pp=0.0
-    // Edits ONLY 11 rows out of 248,320: </think> (+9.0) and 10 English self-doubt spiral starters (-2.0).
-    B[248069, 4] = 9.0;   // </think>
-    spiral_ids = [6558, 9764, 13428, 13784, 22041, 32645, 45847, 50821, 77264, 85152];
-    for si = 0..length(spiral_ids)-1
-        B[spiral_ids[si], 4] = -2.0;
+    // Channel 4 (anti_spiral): optional (controlled by QWEN4_SPIRAL_SCALE; default 0.0 for UD v3.5
+    // whose Dynamic v3.5 calibration already has concise reasoning, so </think> stays 100% bit-exact!)
+    if spiral_scale > 0.0
+        B[248069, 4] = 9.0 * spiral_scale;   // </think>
+        spiral_ids = [6558, 9764, 13428, 13784, 22041, 32645, 45847, 50821, 77264, 85152];
+        for si = 0..length(spiral_ids)-1
+            B[spiral_ids[si], 4] = -2.0 * spiral_scale;
+        end
     end
 
     fprintf('Built v3.8 B [%d, 5] in Wisp: bad_utf8=%d, han=%d, foreign=%d, sea_ascii=%d, camel=%d, punct_glued=%d, en_low=%d, en_title=%d, th_boost=%d, tool_prot=%d, zero=%d, cot=%d, anti_spiral=11\n', ...
@@ -579,11 +588,19 @@ tok_file = get_env('QWEN4_TOK',  'Qwen4-35B-A3B-Cyber-Q4_K_M.gguf');
 out_ab   = get_env('QWEN4_OUT',  'v38_r5_ab.gguf');
 lam      = 120000.0;
 
+sp_env = get_env('QWEN4_SPIRAL_SCALE', '0.0');
+spiral_scale = 0.0;
+if strcmp(sp_env, '1.0')
+    spiral_scale = 1.0;
+elseif strcmp(sp_env, '0.5')
+    spiral_scale = 0.5;
+end
+
 W_bf16    = safetensors_read(src_head, 'lm_head.weight');
 A         = solve_ridge_detector(act_file, lam);
 w_norms   = row_norm(W_bf16);
 tokens    = gguf_meta(tok_file, 'tokenizer.ggml.tokens');
 tok_types = gguf_meta(tok_file, 'tokenizer.ggml.token_type');
-B         = build_thai_mask(tokens, tok_types, w_norms);
+B         = build_thai_mask(tokens, tok_types, w_norms, spiral_scale);
 gguf_write(out_ab, struct('A', A, 'B', B), 'type', 'F32');
 fprintf('Saved Wisp v3.8 Rank-5 A [%d,%d] and B [%d,%d] in %.2fs\n', rows(A), cols(A), rows(B), cols(B), toc());
